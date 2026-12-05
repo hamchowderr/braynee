@@ -353,6 +353,9 @@ const testFiles = [
   // when someone remembered to invoke it by hand.
   ...listFiles(path.join(PLUGIN_ROOT, 'scripts'), ['.test.js', '.test.mjs']),
   ...listFiles(path.join(PLUGIN_ROOT, 'scripts', 'lib'), ['.test.js', '.test.mjs']),
+  // cp-uxye: skill scripts carry their own tests (skills/<name>/scripts/*.test.mjs).
+  ...fs.readdirSync(path.join(PLUGIN_ROOT, 'skills'), { withFileTypes: true }).filter(d => d.isDirectory())
+    .flatMap(d => listFiles(path.join(PLUGIN_ROOT, 'skills', d.name, 'scripts'), ['.test.js', '.test.mjs'])),
 ];
 if (testFiles.length === 0) {
   log('  (no unit tests found)');

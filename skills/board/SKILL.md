@@ -1,76 +1,83 @@
 ---
 name: board
 description: >
-  Build or refresh a repo's beads board — one published Artifact per repo that
-  shows the backlog visually: status tiles, open PRs and deploys, epic progress,
-  a board per milestone, the build-order diagram, a full record per issue,
-  derived check-ins, an activity log of who changed what, and a done archive.
-  Every board is identical except its accent colour. Use when the user says
-  "board", "update the board", "show the beads visually", "publish the
-  backlog", "refresh the artifact", or at a check-in in a beads-tracked repo:
-  after seeding, after a PR is opened, after a merge or close.
+  Build or refresh the beads boards — one published Artifact holding every
+  repo's board: an overview and one view per project, and per repo the status
+  tiles, open PRs and deploys, epic progress, a board per milestone, the
+  build-order diagram, a full record per issue, derived check-ins, an activity
+  log of who changed what, and a done archive. Every board is identical except
+  its accent colour. Use when the user says "board", "update the board", "show
+  the beads visually", "publish the backlog", "refresh the artifact", or at a
+  check-in in a beads-tracked repo: after seeding, after a PR is opened, after
+  a merge or close.
 argument-hint: "[repo path] (defaults to the current repo)"
 allowed-tools: Bash(node:*), Bash(bd:*), Bash(gh:*), Bash(git:*)
 ---
 
-# Board — one visual beads board per repo
+# Board — every repo's beads board in one page
 
 `scripts/board.mjs` turns a repo's beads data into one self-contained HTML page.
-The generator lives in this skill, not in the repo, so every board has the same
-layout and a fix here fixes every project. It is **read-only**: it runs
-`bd export`, `bd comments`, `gh pr list` and `gh api` inside the repo, writes a
-single file outside it, and refuses to write inside it. It never changes bd
-data.
+`scripts/hub.mjs` runs it for every repo in a project list and builds one page
+that holds all of them: a sidebar index, an overview, one view per project
+group, and one view per board. That page is published as **one Artifact**.
+Never publish a board as its own Artifact: an artifact cannot show another
+artifact (claude.ai artifact pages only allow claude.ai itself to frame them),
+so a separate board page is a duplicate of the one in the hub.
+
+Both scripts are **read-only** against the repos: they run `bd export`,
+`bd comments`, `gh pr list` and `gh api` inside each repo and write outside it.
+They never change bd data.
+
+## The project list
+
+The project list is a JSON file kept outside this plugin, because it names the
+user's projects. Its path is in `$BOARD_HUB_CONFIG`. It holds the page title and
+lead, `codeDir` (where the repos live), `hubUrl` (the one Artifact), `out` (the
+build folder) and the groups with their boards (`name`, `mark`, `dir`, `acc`,
+`what`). `node "<skill dir>/scripts/hub.mjs" --help` prints the full shape.
 
 ## When to run it
 
 - Right after issues are seeded (`prd-seed`, `bd mol pour`, a manual batch).
 - At every check-in: a PR opened, a PR merged, an issue closed or reopened.
-- Whenever the user asks to see or refresh the board.
-
-Keep one board per repo for the life of the project. Never publish a second.
+- Whenever the user asks to see or refresh the boards.
 
 ## Steps
 
-1. **Find the existing board.** Call the Artifact tool with `action: "list"`
-   (raise `limit` if needed) and look for the title `<Project> Board`. If the
-   URL is not in the listing, ask the user for it before creating a new one.
-2. **Read it back** with `action: "read"` on that URL. The result names the
-   saved HTML file. Pass that file as `--from` so the board keeps its name and
-   accent colour: both are stored in `<meta name="board-name">` and
-   `<meta name="board-accent">` inside the page.
-3. **Generate** into the scratchpad directory (never the repo):
+1. **Find the repo's slug.** The slug is the board name in lower case with
+   dashes (`AnyPress API` → `anypress-api`). If the repo is not in the project
+   list yet, add a board entry to the right group: name, a 2–3 letter mark, the
+   folder under `codeDir`, an accent colour, and one sentence on what it is.
+2. **Build** that board:
 
    ```bash
-   node "<skill dir>/scripts/board.mjs" <repo> \
-     --out "<scratchpad>/<project>-board.html" \
-     --from "<saved file from step 2>"
+   node "<skill dir>/scripts/hub.mjs" --config "$BOARD_HUB_CONFIG" --only <slug>
    ```
 
-   Options:
-   - `--accent <#rrggbb>` sets the project colour. Use it on the first board, or
-     to change the colour. Without it, and without `--from`, the default is a
-     neutral teal.
-   - `--name "<Project>"` overrides the name. The default is the repo folder
-     name in title case.
-   - `--log <file.json>` merges an older hand-kept log (`[{ "at", "note" }]`)
-     into the check-ins. This is only for boards that predate this skill.
-   - `--activity-days <n>` sets the Activity window (default 30); `--no-activity`
-     leaves the view out. bd only gives history per issue, a few seconds each,
-     so only issues touched in the window are read, and the result is cached
-     outside the repo. The first run on a busy repo takes minutes; later runs
-     re-read only issues that changed. `--refresh` ignores the cache.
+   `--only` takes a comma list; leave it out to rebuild every board.
+   `--skip-boards` refreshes the numbers and the index without regenerating
+   board pages. Activity history is read for the last 30 days and cached
+   outside the repo; a repo whose history fails gets a board without the
+   Activity view. The script prints one JSON line with `out`, `hubUrl`, the
+   boards rebuilt and any failures. Check each rebuilt board's lane total
+   against `bd list --all` before publishing.
+3. **Publish** to the hub only: Artifact `read` on `hubUrl` (a republish is
+   read-then-send), then `publish` with `url` set to `hubUrl`, `file_path` set
+   to `<out>/index.html`, and `files` mapping `data/boards.json` and
+   `boards/<slug>.html` for each rebuilt board to their files under `<out>`.
+   Files left out stay as they are on the page.
 
-   The script prints one JSON line: issue, PR and deploy counts, lanes,
-   milestones, diagram size and output bytes. Check the counts against
-   `bd list` before publishing.
-4. **Publish** to the existing URL: Artifact `publish` with `url` set to the
-   board's URL and `file_path` set to the generated file. On a first board only,
-   omit `url` and pass `icon: "board"`.
-5. **First board only:** record the URL in the project's vault note and add one
-   line to the central artifact index `3. Resources/Artifacts.md`. Write both
-   through the `obsidian` CLI, following the vault rules; never edit vault files
-   directly.
+The `board.mjs` options below apply when it is run on its own, for example to
+preview one board locally. `hub.mjs` passes the name and accent from the
+project list.
+
+- `--accent <#rrggbb>` sets the project colour.
+- `--name "<Project>"` overrides the name. The default is the repo folder name
+  in title case.
+- `--log <file.json>` merges an older hand-kept log (`[{ "at", "note" }]`)
+  into the check-ins.
+- `--activity-days <n>` sets the Activity window (default 30); `--no-activity`
+  leaves the view out. `--refresh` ignores the activity cache.
 
 ## What the page shows
 
@@ -155,3 +162,5 @@ tracking issue.
   boxes.
 - Try `#status`, `#board`, `#issues`, `#log`, `#activity`, `#done` and one `#issue-<id>`.
   An unknown hash falls back to Status.
+- On the hub page, open `#overview`, one project view (`#p-<group>`) and the
+  rebuilt board (`#b-<slug>`), and check the board loads in its frame.

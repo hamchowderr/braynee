@@ -31,7 +31,7 @@ Months later, any change can be traced back to why it was made.
 ## Optional, with braynee
 
 The braynee plugin's `pour` skill turns a recipe into a linked set of Beads
-issues, and its `board` skill publishes a visual board per repository.
+issues, and its `board` skill publishes every repository's board in one page.
 
 ## Rules
 

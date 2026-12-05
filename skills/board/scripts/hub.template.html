@@ -1,0 +1,330 @@
+<title>Beads Boards</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: sticky left index (one numbered entry per project, boards nested under it), one view visible at a time, routed on the hash. Board views hold the repo's generated board in a frame. Same paper and type as the boards. */
+:root {
+  --bg: #f7f7f5; --surface: #ffffff; --sunk: #efefec; --side: #f1f1ee;
+  --ink: #1b1b19; --ink-2: #55554f; --muted: #6b6b64;
+  --line: #e2e2dc; --line-2: #d2d2ca; --link: #3b4bb8; --bar: #3b4bb8; --bar-2: #3f8f5e;
+  --s-ready: #3e6fd8; --s-prog: #c98a1b; --s-review: #8a5cc4; --s-queued: #c4506a; --s-deferred: #9a9a92; --s-done: #3f8f5e;
+  --sans: Geist, ui-sans-serif, system-ui, sans-serif;
+  --mono: "Geist Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #161614; --surface: #1f1f1c; --sunk: #262622; --side: #1a1a18; --ink: #ededE8; --ink-2: #c2c2ba; --muted: #9b9b93; --line: #33332e; --line-2: #45453e; --link: #9aa8ff; --bar: #8f9dff; --bar-2: #5fb47f;
+  --s-ready: #6f97ee; --s-prog: #e0a640; --s-review: #b38ae6; --s-queued: #e07a92; --s-deferred: #7c7c75; --s-done: #5fb47f; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #161614; --surface: #1f1f1c; --sunk: #262622; --side: #1a1a18; --ink: #ededE8; --ink-2: #c2c2ba; --muted: #9b9b93; --line: #33332e; --line-2: #45453e; --link: #9aa8ff; --bar: #8f9dff; --bar-2: #5fb47f;
+  --s-ready: #6f97ee; --s-prog: #e0a640; --s-review: #b38ae6; --s-queued: #e07a92; --s-deferred: #7c7c75; --s-done: #5fb47f; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.55; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+a { color: var(--link); text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 4px; }
+code, .mono { font-family: var(--mono); font-size: 0.9em; }
+.eyebrow { font: 500 11.5px/1.4 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 0; }
+
+.shell { display: grid; grid-template-columns: 272px minmax(0, 1fr); min-height: 100vh; }
+.idx { position: sticky; top: env(safe-area-inset-top, 0px); height: calc(100vh - env(safe-area-inset-top, 0px)); overflow-y: auto; border-right: 1px solid var(--line); background: var(--side); padding: 26px 14px 32px max(14px, env(safe-area-inset-left, 0px)); }
+.idx-title { font-weight: 700; font-size: 20px; letter-spacing: -0.015em; margin: 4px 0 18px 8px; }
+.idx .eyebrow { margin-left: 8px; }
+.idx ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+.idx a { display: flex; align-items: baseline; gap: 10px; text-decoration: none; color: var(--ink-2); padding: 6px 8px; border-radius: 6px; font-size: 14px; }
+.idx a:hover { background: var(--sunk); color: var(--ink); }
+.idx a[aria-current="page"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: inset 0 0 0 1px var(--line); }
+.idx .n { font: 500 10.5px var(--mono); color: var(--muted); min-width: 16px; }
+.idx .grp { margin-top: 10px; }
+.idx .sub a { padding: 4px 8px 4px 34px; font-size: 13px; gap: 8px; align-items: center; }
+.idx .sub i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.idx .sub .cnt { margin-left: auto; font: 500 11px var(--mono); color: var(--muted); }
+.idx-foot { margin: 22px 8px 0; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
+.jump { display: none; }
+
+main { min-width: 0; padding-block: 40px 80px; padding-left: max(16px, min(56px, 5vw)); padding-right: max(16px, env(safe-area-inset-right, 0px), min(56px, 5vw)); }
+main.framed { padding: 0; }
+.view { max-width: 1120px; }
+.view h1 { font-size: clamp(30px, 4vw, 46px); line-height: 1.06; letter-spacing: -0.025em; font-weight: 700; margin: 10px 0 12px; text-wrap: balance; max-width: 22ch; }
+.view h2 { font-size: 20px; letter-spacing: -0.015em; font-weight: 650; margin: 40px 0 12px; text-wrap: balance; }
+.view h3 { font-size: 15.5px; font-weight: 600; margin: 22px 0 6px; }
+.lead { font-size: 17px; color: var(--ink-2); max-width: 66ch; margin: 0; }
+p { max-width: 68ch; }
+.muted { color: var(--muted); }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-top: 24px; }
+.tiles div { background: var(--surface); padding: 12px 14px; display: grid; gap: 1px; }
+.tiles b { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.tiles span { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+i.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin-top: 14px; min-width: 0; }
+.panel-h { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; margin-bottom: 8px; }
+.panel-h b { font-size: 14.5px; font-weight: 600; }
+.panel-h span { font-size: 12.5px; color: var(--muted); }
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 14px; }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart .ax { font: 10.5px var(--mono); fill: var(--muted); }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart rect.hit { fill: transparent; cursor: default; }
+.tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--bg); font: 12px/1.4 var(--sans); padding: 6px 9px; border-radius: 6px; white-space: nowrap; transform: translate(-50%, calc(-100% - 8px)); z-index: 2; }
+.tip b { font-variant-numeric: tabular-nums; }
+
+.tbl-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); margin-top: 14px; }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+th { text-align: left; font: 500 10.5px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 9px 12px; background: var(--sunk); border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+tbody tr:last-child td { border-bottom: 0; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td .nm { display: flex; align-items: center; gap: 9px; font-weight: 600; white-space: nowrap; }
+td .nm a { color: var(--ink); text-decoration: none; }
+td .nm a:hover { text-decoration: underline; }
+.sw { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; font: 600 9.5px/1 var(--mono); color: #1b1b19; flex: none; }
+.sw.dark { color: #fff; }
+.lanebar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--sunk); min-width: 140px; gap: 1px; }
+.lanebar span { height: 100%; min-width: 2px; }
+td.what { color: var(--ink-2); min-width: 220px; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--ink-2); margin-top: 10px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+
+.epics { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; margin-top: 12px; }
+.epic { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px; display: grid; gap: 6px; font-size: 13.5px; min-width: 0; }
+.epic .t { font-weight: 600; overflow-wrap: anywhere; }
+.epic .m { font: 12px var(--mono); color: var(--muted); display: flex; justify-content: space-between; gap: 10px; }
+.prog { height: 6px; border-radius: 999px; background: var(--sunk); overflow: hidden; }
+.prog span { display: block; height: 100%; background: var(--s-done); }
+
+.btn { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; font-weight: 600; font-size: 13.5px; border-radius: 8px; padding: 7px 11px; border: 1px solid var(--line-2); color: var(--ink); background: var(--surface); white-space: nowrap; }
+.btn:hover { background: var(--sunk); }
+
+.explain { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 8px 40px; }
+.explain p { color: var(--ink-2); margin: 0 0 10px; }
+.cmds { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.cmds div { display: grid; grid-template-columns: minmax(0, 13em) minmax(0, 1fr); gap: 12px; padding: 8px 13px; border-top: 1px solid var(--line); font-size: 13.5px; }
+.cmds div:first-child { border-top: 0; }
+.cmds code { overflow-wrap: anywhere; }
+.cmds span { color: var(--ink-2); }
+.terms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; margin-top: 10px; }
+.term { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px; display: grid; gap: 3px; font-size: 13.5px; }
+.term b { display: flex; align-items: center; gap: 8px; }
+.term span { color: var(--ink-2); }
+.fields { margin: 12px 0 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; font-size: 13.5px; }
+.fields dt { font-family: var(--mono); font-size: 12.5px; }
+.fields dd { margin: 0; color: var(--ink-2); }
+
+.bhead { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-block: 10px; padding-left: max(16px, 2vw); padding-right: max(16px, env(safe-area-inset-right, 0px)); background: var(--bg); border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.bhead .nm { display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 650; color: var(--ink); }
+.bhead .crumb { color: var(--muted); text-decoration: none; }
+.bhead .crumb:hover { color: var(--ink); text-decoration: underline; }
+.bhead .sp { margin-left: auto; display: flex; gap: 14px; flex-wrap: wrap; }
+iframe.board { display: block; width: 100%; height: calc(100vh - 52px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); border: 0; background: var(--bg); }
+.ext { padding: 40px max(16px, 4vw); max-width: 720px; }
+
+@media (max-width: 900px) {
+  .shell { grid-template-columns: 1fr; }
+  .idx { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 18px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px)); }
+  .idx ol, .idx-foot { display: none; }
+  .idx-title { margin-bottom: 10px; }
+  .jump { display: block; width: 100%; font: 500 15px var(--sans); padding: 9px 10px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); }
+  main { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-top: 26px; }
+  iframe.board { height: 80vh; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="shell">
+  <nav class="idx" aria-label="Boards">
+    <p class="eyebrow">hamchowderr · beads</p>
+    <p class="idx-title">Beads Boards</p>
+    <label for="jump" class="eyebrow" hidden>Go to</label>
+    <select id="jump" class="jump" aria-label="Go to"></select>
+    <ol id="nav"></ol>
+    <div class="idx-foot" id="foot"></div>
+  </nav>
+  <main id="main"></main>
+</div>
+
+<script>
+const DATA = /*__DATA__*/null;
+(function () {
+  const GH = "https://github.com/", PAGE = DATA.page || {};
+  const link = (l) => l && l.url ? el("a", { href: l.url, target: "_blank", rel: "noopener", text: l.label || l.url }) : null;
+  document.title = PAGE.title || "Beads Boards";
+  { const t = document.querySelector(".idx-title"); if (t) t.textContent = document.title; }
+  const LANES = [["queued", "Queued", "--s-queued"], ["ready", "Ready", "--s-ready"], ["progress", "In progress", "--s-prog"], ["review", "In review", "--s-review"], ["done", "Done", "--s-done"], ["deferred", "Deferred", "--s-deferred"]];
+  const fmtD = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const fmtW = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+  const day = (s) => s ? fmtD.format(new Date(s.slice(0, 10) + "T12:00:00Z")) : "—";
+  const nf = (n) => (n ?? 0).toLocaleString("en-US");
+  function el(tag, attrs, ...kids) {
+    const n = document.createElement(tag);
+    for (const k in attrs || {}) { if (k === "text") n.textContent = attrs[k]; else if (k === "style") n.style.cssText = attrs[k]; else n.setAttribute(k, attrs[k]); }
+    for (const c of kids.flat()) if (c != null && c !== false) n.append(c);
+    return n;
+  }
+  const dot = (v) => el("i", { class: "dot", style: "background:var(" + v + ")" });
+  const isDark = (hex) => { const n = parseInt(hex.slice(1), 16); const r = n >> 16, g = (n >> 8) & 255, b = n & 255; return (r * 299 + g * 587 + b * 114) / 1000 < 150; };
+  const swatch = (b) => el("span", { class: "sw" + (isDark(b.accent) ? " dark" : ""), style: "background:" + b.accent, "aria-hidden": "true", text: b.mark });
+
+  const groups = DATA.groups.map((g) => ({ ...g, boards: DATA.boards.filter((b) => b.group === g.id) }));
+  const bySlug = new Map(DATA.boards.map((b) => [b.slug, b]));
+  const sumLanes = (bs) => { const t = {}; for (const [k] of LANES) t[k] = bs.reduce((a, b) => a + (b.lanes?.[k] || 0), 0); return t; };
+  const sumStat = (bs, k) => bs.reduce((a, b) => a + (b.stats?.[k] || 0), 0);
+  function mergeWeeks(bs, key) { const m = {}; for (const b of bs) for (const [w, n] of Object.entries(b.stats?.[key] || {})) m[w] = (m[w] || 0) + n; return m; }
+  const firstOf = (bs) => bs.map((b) => b.stats?.first).filter(Boolean).sort()[0];
+  const totalIssues = (b) => b.lanes ? Object.values(b.lanes).reduce((a, n) => a + n, 0) : (b.stats?.issues || 0);
+
+  // ---- weekly bar chart (one series) ----
+  function weekChart(map, label, color, weeks) {
+    const end = new Date(DATA.generatedAt); end.setUTCHours(0, 0, 0, 0); end.setUTCDate(end.getUTCDate() - ((end.getUTCDay() + 6) % 7));
+    const ks = []; for (let i = weeks - 1; i >= 0; i--) { const d = new Date(end); d.setUTCDate(d.getUTCDate() - 7 * i); ks.push(d.toISOString().slice(0, 10)); }
+    const vals = ks.map((k) => map[k] || 0);
+    const max = Math.max(1, ...vals), nice = max <= 5 ? 5 : Math.ceil(max / (max > 50 ? 20 : 5)) * (max > 50 ? 20 : 5);
+    const W = 560, H = 190, L = 34, R = 6, T = 10, B = 24, iw = W - L - R, ih = H - T - B, bw = iw / ks.length;
+    const ns = "http://www.w3.org/2000/svg", s = (t, a) => { const n = document.createElementNS(ns, t); for (const k in a) n.setAttribute(k, a[k]); return n; };
+    const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": label + ": " + vals.reduce((a, b) => a + b, 0) + " over the last " + weeks + " weeks" });
+    for (const f of [0, 0.5, 1]) { const y = T + ih - ih * f; svg.append(s("line", { x1: L, x2: W - R, y1: y, y2: y, class: "grid" })); const t = s("text", { x: L - 6, y: y + 3.5, "text-anchor": "end", class: "ax" }); t.textContent = Math.round(nice * f); svg.append(t); }
+    const wrap = el("div", { class: "chart" }); const tip = el("div", { class: "tip", hidden: "" });
+    ks.forEach((k, i) => {
+      const v = vals[i], h = ih * v / nice, x = L + i * bw + 1, w = Math.max(2, bw - 2), y = T + ih - h;
+      if (v) { const r = Math.min(4, w / 2, h); svg.append(s("path", { d: `M${x},${T + ih}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${T + ih}Z`, fill: color })); }
+      if (i % Math.ceil(ks.length / 6) === 0) { const t = s("text", { x: x + w / 2, y: H - 6, "text-anchor": "middle", class: "ax" }); t.textContent = fmtW.format(new Date(k + "T12:00:00Z")); svg.append(t); }
+      const hit = s("rect", { x: L + i * bw, y: T, width: bw, height: ih, class: "hit" });
+      hit.addEventListener("mouseenter", () => { tip.hidden = false; tip.innerHTML = ""; tip.append("Week of " + fmtW.format(new Date(k + "T12:00:00Z")) + ": ", el("b", { text: String(v) })); const r = svg.getBoundingClientRect(), sc = r.width / W; tip.style.left = (x + w / 2) * sc + "px"; tip.style.top = (y) * sc + "px"; });
+      hit.addEventListener("mouseleave", () => { tip.hidden = true; });
+      svg.append(hit);
+    });
+    svg.append(s("line", { x1: L, x2: W - R, y1: T + ih, y2: T + ih, stroke: "var(--line-2)" }));
+    wrap.append(svg, tip);
+    return el("div", { class: "panel" }, el("div", { class: "panel-h" }, el("b", { text: label }), el("span", { text: nf(vals.reduce((a, b) => a + b, 0)) + " in the last " + weeks + " weeks" })), wrap);
+  }
+
+  const laneBar = (lanes) => { const tot = Object.values(lanes || {}).reduce((a, n) => a + n, 0) || 1; return el("div", { class: "lanebar", role: "img", "aria-label": LANES.filter(([k]) => lanes?.[k]).map(([k, l]) => lanes[k] + " " + l.toLowerCase()).join(", ") }, LANES.filter(([k]) => lanes?.[k]).map(([k, l, v]) => el("span", { style: `background:var(${v});width:${lanes[k] / tot * 100}%`, title: lanes[k] + " " + l.toLowerCase() }))); };
+  const legend = () => el("div", { class: "legend" }, LANES.map(([, l, v]) => el("span", {}, dot(v), l)));
+  function tiles(lanes, extra) {
+    return el("div", { class: "tiles" }, ...(extra || []).map(([n, l]) => el("div", {}, el("b", { text: nf(n) }), el("span", { text: l }))),
+      ...LANES.map(([k, l, v]) => el("div", {}, el("b", { text: nf(lanes[k]) }), el("span", {}, dot(v), l))));
+  }
+  function repoTable(bs) {
+    const rows = bs.map((b) => el("tr", {},
+      el("td", {}, el("div", { class: "nm" }, swatch(b), el("a", { href: "#b-" + b.slug, text: b.name }))),
+      el("td", { class: "what", text: b.what }),
+      el("td", {}, b.lanes ? laneBar(b.lanes) : el("span", { class: "muted", text: "Opens as its own page" })),
+      el("td", { class: "num", text: b.lanes || b.stats ? nf(totalIssues(b)) : "—" }),
+      el("td", { class: "num", text: b.stats ? nf(b.stats.prsMerged) : "—" }),
+      el("td", { class: "num", text: day(b.stats?.first) }),
+      el("td", { class: "num", text: day(b.stats?.last) })));
+    return el("div", { class: "tbl-wrap" }, el("table", {}, el("thead", {}, el("tr", {}, el("th", { text: "Board" }), el("th", { text: "What it is" }), el("th", { text: "Lanes" }), el("th", { class: "num", text: "Issues" }), el("th", { class: "num", text: "Merged PRs" }), el("th", { class: "num", text: "First issue" }), el("th", { class: "num", text: "Last change" }))), el("tbody", {}, rows)));
+  }
+
+  // ---- views ----
+  const views = {};
+  views.overview = () => {
+    const all = DATA.boards, lanes = sumLanes(all);
+    const projRows = groups.map((g) => el("tr", {},
+      el("td", {}, el("div", { class: "nm" }, el("a", { href: "#p-" + g.id, text: g.name }))),
+      el("td", { class: "num", text: String(g.boards.length) }),
+      el("td", {}, laneBar(sumLanes(g.boards))),
+      el("td", { class: "num", text: nf(g.boards.reduce((a, b) => a + totalIssues(b), 0)) }),
+      el("td", { class: "num", text: nf(sumStat(g.boards, "prsMerged")) }),
+      el("td", { class: "num", text: day(firstOf(g.boards)) })));
+    return el("div", { class: "view" },
+      el("p", { class: "eyebrow", text: "All projects" }),
+      el("h1", { text: PAGE.title || "Beads Boards" }),
+      el("p", { class: "lead", text: (PAGE.lead ? PAGE.lead + " " : "") + "Pick a project for its combined numbers, or a board for its full backlog, build order, check-ins and issue records." }),
+      tiles(lanes, [[all.length, "boards"], [sumStat(all, "prsMerged"), "merged PRs"]]),
+      el("div", { class: "charts" }, weekChart(mergeWeeks(all, "closedByWeek"), "Issues closed per week", "var(--bar-2)", 26), weekChart(mergeWeeks(all, "mergedByWeek"), "Pull requests merged per week", "var(--bar)", 26)),
+      el("h2", { text: "Projects" }),
+      el("div", { class: "tbl-wrap" }, el("table", {}, el("thead", {}, el("tr", {}, el("th", { text: "Project" }), el("th", { class: "num", text: "Boards" }), el("th", { text: "Lanes" }), el("th", { class: "num", text: "Issues" }), el("th", { class: "num", text: "Merged PRs" }), el("th", { class: "num", text: "First issue" }))), el("tbody", {}, projRows))),
+      legend());
+  };
+  views.guide = () => el("div", { class: "view" },
+    el("p", { class: "eyebrow", text: "Reading a board" }),
+    el("h1", { text: "What Beads is and how a board reads" }),
+    el("p", { class: "lead", text: "Beads is an issue tracker that you and your coding agents work from the terminal with the bd command, instead of a website like Jira or Linear." }),
+    el("h2", { text: "The tracker" }),
+    el("div", { class: "explain" },
+      el("div", {},
+        el("h3", { text: "Each repo has its own tracker" }),
+        el("p", { text: "Issues, dependencies, comments and labels live in a Dolt database in the repo's .beads folder. Dolt is a SQL database with git-style history. Each tracker syncs to its own private database on DoltHub, separate from the code's git remote." }),
+        el("h3", { text: "Work becomes ready when what it depends on is done" }),
+        el("p", { text: "Issues can block one another. An issue is ready once nothing blocks it. Whoever takes it claims it, so nobody else picks it up, and closes it with the reason recorded." }),
+        el("h3", { text: "Ids carry the tracker's prefix" }),
+        el("p", { text: "An id looks like waas-api-0ow.20.2. The part before the last dash names the tracker, and each dot is a child issue under a parent. Boards show the short form, 0ow.20.2." })),
+      el("div", {},
+        el("h3", { text: "The commands behind the boards" }),
+        el("div", { class: "cmds" }, [["bd ready", "Unblocked work that can start now."], ["bd update <id> --claim", "Claim an issue."], ["bd create", "New issue. Priority runs from 0 (critical) to 4 (backlog)."], ["bd close <id> --reason", "Close an issue with the reason recorded."], ["bd blocked", "Issues held up by a dependency."], ["bd dolt push", "Send the tracker to its DoltHub database."], ["bd prime", "Reprint the workflow context into an agent session."]].map(([c, d]) => el("div", {}, el("code", { text: c }), el("span", { text: d })))),
+        PAGE.guideLink ? el("p", { class: "muted", style: "margin-top:10px;font-size:13px" }, "Full reference: ", link(PAGE.guideLink), ".") : null)),
+    el("h2", { text: "The lanes" }),
+    el("div", { class: "terms" }, [["Queued", "--s-queued", "Waiting on a dependency. The card names what it waits on."], ["Ready", "--s-ready", "No blockers, and nobody has claimed it."], ["In progress", "--s-prog", "Claimed. The card shows who has it."], ["In review", "--s-review", "A pull request is open for it."], ["Done", "--s-done", "Closed."], ["Deferred", "--s-deferred", "Parked on purpose."]].map(([l, v, t]) => el("div", { class: "term" }, el("b", {}, dot(v), l), el("span", { text: t })))),
+    el("h2", { text: "Inside each board" }),
+    el("div", { class: "terms" }, [["Status", "Lane counts, open pull requests, the next ready issues, recent deploys and a progress card per open epic."], ["Board", "One card per issue in five lanes, with a tab per milestone."], ["Issues and build order", "A diagram read left to right: an issue is ready once every solid arrow into it comes from a done box."], ["Issue record", "Description, design, acceptance, notes, close reason, comments, links and pull requests."], ["Check-ins", "Issues opened and closed and pull requests opened and merged, by day. Highlighted lines are Beads comments."], ["Activity", "Every change Beads recorded in the last 30 days, with who made it: a person, or Claude and its agent type."]].map(([l, t]) => el("div", { class: "term" }, el("b", { text: l }), el("span", { text: t })))));
+  views.content = () => el("div", { class: "view" },
+    el("p", { class: "eyebrow", text: "Source material" }),
+    el("h1", { text: "Making content from the boards" }),
+    el("p", { class: "lead" }, PAGE.contentLead || "The boards are the record that write-ups about the work are built from: timelines, numbers and decisions come from these trackers and the merged pull requests.", PAGE.contentLink ? [" Example: ", link(PAGE.contentLink), "."] : null),
+    el("h2", { text: "Where each part of a piece comes from" }),
+    el("div", { class: "terms" }, [["Timeline", "A project view's first-issue dates and weekly charts, then each board's check-ins for the day-by-day record."], ["The numbers", "Issues, merged pull requests and pace per week, per repo and combined, on the project view."], ["How I think", "An issue record's design field holds the choice and the reason; a superseded issue shows a decision that changed."], ["One job, start to finish", "One issue record: description, design, acceptance, the pull request and the close reason."], ["How it's checked", "Acceptance criteria on each record, and the close reason that says how they were met."], ["Who did the work", "Each board's Activity view separates changes by a person from changes by Claude and its agent type."]].map(([l, t]) => el("div", { class: "term" }, el("b", { text: l }), el("span", { text: t })))),
+    el("h2", { text: "The data file" }),
+    el("p", {}, "Every number on this page comes from ", el("code", { text: "data/boards.json" }), ", published beside the page. An agent writing a piece reads that file instead of re-counting each repo. One record per board:"),
+    el("dl", { class: "fields" }, [["slug, name, group, what", "The board and the project it belongs to."], ["repo", "owner/name on GitHub."], ["lanes", "Issues per lane when the board was generated."], ["stats.issues, stats.types", "Total issues, and how many of each type."], ["stats.first, stats.last", "First and latest tracker change (dates)."], ["stats.prsMerged, stats.prsOpen", "Pull requests merged and open."], ["stats.closedByWeek, openedByWeek, mergedByWeek", "Counts keyed by the Monday (UTC) of each week."], ["stats.openEpics", "Open epics with children done and total."], ["boardFile", "The full board page for that repo."]].map(([k, d]) => [el("dt", { text: k }), el("dd", { text: d })])),
+    el("h2", { text: "Before anything leaves this page" }),
+    el("p", { text: "This page is private and holds client trackers. A piece made from it names only the project it is about, and leaves out client names, people's names, server addresses and private emails. Recount the numbers from GitHub on the day a piece is published." }));
+  function projectView(g) {
+    const bs = g.boards, lanes = sumLanes(bs);
+    const epics = bs.flatMap((b) => (b.stats?.openEpics || []).filter((e) => e.total).map((e) => ({ ...e, b })));
+    return el("div", { class: "view" },
+      el("p", { class: "eyebrow", text: "Project · " + bs.length + (bs.length === 1 ? " board" : " boards") }),
+      el("h1", { text: g.name }),
+      el("p", { class: "lead", text: g.blurb + (firstOf(bs) ? " First issue filed " + day(firstOf(bs)) + "." : "") }),
+      tiles(lanes, [[bs.reduce((a, b) => a + totalIssues(b), 0), "issues"], [sumStat(bs, "prsMerged"), "merged PRs"]]),
+      el("div", { class: "charts" }, weekChart(mergeWeeks(bs, "closedByWeek"), "Issues closed per week", "var(--bar-2)", 26), weekChart(mergeWeeks(bs, "mergedByWeek"), "Pull requests merged per week", "var(--bar)", 26)),
+      el("h2", { text: "Boards" }), repoTable(bs), legend(),
+      epics.length ? [el("h2", { text: "Open epics" }), el("div", { class: "epics" }, epics.map((e) => el("a", { class: "epic", href: "#b-" + e.b.slug, style: "text-decoration:none;color:inherit" }, el("div", { class: "t", text: e.title }), el("div", { class: "prog" }, el("span", { style: "width:" + (e.done / e.total * 100) + "%" })), el("div", { class: "m" }, el("span", { text: e.b.name }), el("span", { text: e.done + " of " + e.total + " done" })))))] : null);
+  }
+  function boardView(b) {
+    const g = groups.find((x) => x.id === b.group);
+    const head = el("div", { class: "bhead" },
+      el("a", { class: "crumb", href: "#p-" + g.id, text: g.name + " /" }),
+      el("span", { class: "nm" }, swatch(b), b.name),
+      el("span", { class: "sp" },
+        b.repo ? el("a", { href: GH + b.repo, target: "_blank", rel: "noopener", text: b.repo + " ↗" }) : null,
+        b.generated ? el("span", { text: "Generated " + day(b.generated) + (b.noActivity ? " · no Activity view" : "") }) : null));
+    if (!b.boardFile) return el("div", {}, head, el("div", { class: "ext" }, el("h2", { text: b.name }), el("p", { text: b.what }), el("p", { class: "muted", text: b.externalNote || "" }), el("a", { class: "btn", href: b.external, target: "_blank", rel: "noopener", text: "Open " + b.name + " ↗" })));
+    return el("div", {}, head, el("iframe", { class: "board", src: b.boardFile, title: b.name + " board", loading: "lazy" }));
+  }
+
+  // ---- nav ----
+  const nav = document.getElementById("nav"), jump = document.getElementById("jump");
+  const top = [["overview", "Overview"], ["guide", "How to read a board"], ["content", "Making content from the boards"]];
+  top.forEach(([id, l], i) => { nav.append(el("li", {}, el("a", { href: "#" + id }, el("span", { class: "n", text: String(i + 1).padStart(2, "0") }), el("span", { text: l })))); jump.append(el("option", { value: id, text: l })); });
+  groups.forEach((g, i) => {
+    nav.append(el("li", { class: "grp" }, el("a", { href: "#p-" + g.id }, el("span", { class: "n", text: String(i + 4).padStart(2, "0") }), el("span", { text: g.name }))),
+      el("li", {}, el("ol", { class: "sub" }, g.boards.map((b) => el("li", {}, el("a", { href: "#b-" + b.slug }, el("i", { style: "background:" + b.accent }), el("span", { text: b.name }), el("span", { class: "cnt", text: b.lanes ? String(totalIssues(b)) : "↗" })))))));
+    const og = el("optgroup", { label: g.name }); og.append(el("option", { value: "p-" + g.id, text: g.name + " (all)" }), ...g.boards.map((b) => el("option", { value: "b-" + b.slug, text: b.name }))); jump.append(og);
+  });
+  jump.addEventListener("change", () => { location.hash = jump.value; });
+  document.getElementById("foot").textContent = "Generated " + day(DATA.generatedAt) + " from each repo's tracker and GitHub. " + DATA.boards.length + " boards.";
+
+  const main = document.getElementById("main"), cache = new Map();
+  function route() {
+    let id = location.hash.slice(1);
+    let make = views[id];
+    if (!make && id.startsWith("p-")) { const g = groups.find((x) => "p-" + x.id === id); if (g) make = () => projectView(g); }
+    if (!make && id.startsWith("b-")) { const b = bySlug.get(id.slice(2)); if (b) make = () => boardView(b); }
+    if (!make) { id = "overview"; make = views.overview; }
+    if (!cache.has(id)) cache.set(id, make());
+    main.replaceChildren(cache.get(id));
+    main.classList.toggle("framed", id.startsWith("b-"));
+    for (const a of nav.querySelectorAll("a")) a.toggleAttribute("aria-current", a.getAttribute("href") === "#" + id) || a.removeAttribute("aria-current");
+    nav.querySelectorAll("a[aria-current]").forEach((a) => a.setAttribute("aria-current", "page"));
+    jump.value = id;
+    window.scrollTo(0, 0);
+  }
+  addEventListener("hashchange", route);
+  route();
+})();
+</script>
