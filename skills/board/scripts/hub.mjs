@@ -134,7 +134,7 @@ const generated = (b) => (b.gen ? generatedAt : b.generated || (b.dir && existsS
 const data = {
   generatedAt,
   note: 'One record per repo tracker. lanes = board lanes at generation time. *ByWeek maps are keyed by the Monday (UTC) of each week.',
-  page: { title: cfg.title || 'Beads Boards', lead: cfg.lead || '', contentLead: cfg.contentLead || '', contentLink: cfg.contentLink || null, guideLink: cfg.guideLink || null },
+  page: { title: cfg.title || 'Beads Boards', eyebrow: cfg.eyebrow || '', lead: cfg.lead || '', contentLead: cfg.contentLead || '', contentLink: cfg.contentLink || null, guideLink: cfg.guideLink || null },
   groups: cfg.groups.map(g => ({ id: g.id, name: g.name, blurb: g.blurb })),
   boards: boards.map(b => ({
     slug: b.slug, name: b.name, group: b.group, what: b.what, accent: b.acc, mark: b.mark,

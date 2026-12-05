@@ -137,7 +137,7 @@ iframe.board { display: block; width: 100%; height: calc(100vh - 52px - env(safe
 
 <div class="shell">
   <nav class="idx" aria-label="Boards">
-    <p class="eyebrow">hamchowderr · beads</p>
+    <p class="eyebrow idx-eyebrow">beads</p>
     <p class="idx-title">Beads Boards</p>
     <label for="jump" class="eyebrow" hidden>Go to</label>
     <select id="jump" class="jump" aria-label="Go to"></select>
@@ -154,6 +154,7 @@ const DATA = /*__DATA__*/null;
   const link = (l) => l && l.url ? el("a", { href: l.url, target: "_blank", rel: "noopener", text: l.label || l.url }) : null;
   document.title = PAGE.title || "Beads Boards";
   { const t = document.querySelector(".idx-title"); if (t) t.textContent = document.title; }
+  { const e = document.querySelector(".idx-eyebrow"); if (e && PAGE.eyebrow) e.textContent = PAGE.eyebrow; }
   const LANES = [["queued", "Queued", "--s-queued"], ["ready", "Ready", "--s-ready"], ["progress", "In progress", "--s-prog"], ["review", "In review", "--s-review"], ["done", "Done", "--s-done"], ["deferred", "Deferred", "--s-deferred"]];
   const fmtD = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
   const fmtW = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });

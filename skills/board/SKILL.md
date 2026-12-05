@@ -45,7 +45,7 @@ build folder) and the groups with their boards (`name`, `mark`, `dir`, `acc`,
 ## Steps
 
 1. **Find the repo's slug.** The slug is the board name in lower case with
-   dashes (`AnyPress API` → `anypress-api`). If the repo is not in the project
+   dashes (`Billing API` → `billing-api`). If the repo is not in the project
    list yet, add a board entry to the right group: name, a 2–3 letter mark, the
    folder under `codeDir`, an accent colour, and one sentence on what it is.
 2. **Build** that board:
