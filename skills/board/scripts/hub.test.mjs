@@ -26,7 +26,7 @@ console.log(JSON.stringify({ lanes: { ready: 3, done: 5 } }));`);
     groups: [
       { id: 'g1', name: 'Group One', blurb: 'First.', boards: [
         { name: 'Repo A', mark: 'RA', dir: 'repo-a', acc: '#336699', what: 'A.' },
-        { name: 'Repo B', mark: 'RB', dir: 'repo-b', acc: '#993366', what: 'B.' }] },
+        { name: 'Repo B', slug: 'fixed-b', mark: 'RB', dir: 'repo-b', acc: '#993366', what: 'B.' }] },
       { id: 'g2', name: 'Group Two', blurb: 'Second.', boards: [
         { name: 'Elsewhere', mark: 'EL', external: 'https://example.com/board', acc: '#669933', what: 'E.', externalNote: 'Lives elsewhere.' }] },
     ],
@@ -41,7 +41,7 @@ console.log(JSON.stringify({ lanes: { ready: 3, done: 5 } }));`);
   let r = run();
   assert.strictEqual(r.status, 0, r.stderr);
   const summary = JSON.parse(r.stdout.trim().split('\n').pop());
-  assert.deepStrictEqual(summary.rebuilt, ['repo-a', 'repo-b']);
+  assert.deepStrictEqual(summary.rebuilt, ['repo-a', 'fixed-b'], 'a set slug wins over the name');
   assert.deepStrictEqual(summary.failed, []);
   const board = readFileSync(join(out, 'boards', 'repo-a.html'), 'utf8');
   assert.ok(/^<!doctype html>/i.test(board), 'board gets a doctype');
@@ -60,9 +60,9 @@ console.log(JSON.stringify({ lanes: { ready: 3, done: 5 } }));`);
   assert.ok(!index.includes('/*__DATA__*/null'), 'data is inlined');
 
   // A check-in rebuilds one board; the other keeps its lanes, read back from its page.
-  r = run('--only', 'repo-b');
+  r = run('--only', 'fixed-b');
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.deepStrictEqual(JSON.parse(r.stdout.trim().split('\n').pop()).rebuilt, ['repo-b']);
+  assert.deepStrictEqual(JSON.parse(r.stdout.trim().split('\n').pop()).rebuilt, ['fixed-b']);
   const data2 = JSON.parse(readFileSync(join(out, 'data', 'boards.json'), 'utf8'));
   assert.deepStrictEqual(data2.boards.find(b => b.slug === 'repo-a').lanes, { ready: 3, done: 5 });
 
