@@ -27,7 +27,7 @@ Config shape:
   { "title": "...", "lead": "...", "contentLead": "...", "contentLink": { "label": "...", "url": "..." },
     "codeDir": "C:/code", "hubUrl": "https://claude.ai/artifact/...", "out": "...",
     "groups": [ { "id": "x", "name": "X", "blurb": "...",
-                  "boards": [ { "name": "Repo", "mark": "RP", "dir": "repo-folder", "acc": "#rrggbb", "what": "..." },
+                  "boards": [ { "name": "Repo", "slug": "optional-stable-slug", "mark": "RP", "dir": "repo-folder", "acc": "#rrggbb", "what": "..." },
                               { "name": "Elsewhere", "mark": "EL", "external": "https://...", "acc": "#rrggbb", "what": "...", "externalNote": "..." } ] } ] }`);
   process.exit(0);
 }
@@ -43,7 +43,7 @@ const SKIP_BOARDS = argv.includes('--skip-boards');
 const CONC = 4;
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-const boards = cfg.groups.flatMap(g => g.boards.map(b => ({ ...b, group: g.id, slug: slug(b.name) })));
+const boards = cfg.groups.flatMap(g => g.boards.map(b => ({ ...b, group: g.id, slug: b.slug || slug(b.name) })));
 mkdirSync(resolve(OUT, 'boards'), { recursive: true });
 mkdirSync(resolve(OUT, 'data'), { recursive: true });
 
