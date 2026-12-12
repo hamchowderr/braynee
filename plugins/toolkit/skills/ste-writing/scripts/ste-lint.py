@@ -33,6 +33,25 @@ CONTRACTION_RE = re.compile(r"\b(\w+)['’](t|re|ve|ll|d|s|m)\b", re.I)
 # it bans, and would otherwise score as slop.
 QUOTED_RE = re.compile(r"[\"“][^\"“”\n]{1,300}[\"”]")
 
+# Sentence templates that mark chatbot writing (list from Anisha Jain, LinkedIn,
+# 2026). Reported apart from the STE total, like the em dash, so scores stay
+# comparable with upstream.
+A = r"(?:'|’)"
+AI_TEMPLATES = {
+    "not_x_but_y": rf"\b(?:that|it|this)(?:{A}s| is) not\b[^.!?\n]{{1,80}}[.!?]\s+(?:that|it|this)(?:{A}s| is)\b"
+                   rf"|\b(?:that|it|this) isn{A}t\b[^.!?\n]{{1,80}}[.!?]\s+(?:that|it|this)(?:{A}s| is)\b",
+    "in_a_world_where": r"\bin a world where\b",
+    "most_people_the_few": r"\bmost people\b[^\n]{0,160}?\bthe (?:few|ones|top|best)\b",
+    "heres_the_truth": rf"\bhere(?:{A}s| is) the (?:truth|thing|kicker|catch|secret|reality)\b|\bthe truth is\b",
+    "already_behind": rf"\bif you(?:{A}re| are) not\b[^.!?\n]{{0,80}}\byou(?:{A}re| are) (?:already )?(?:behind|falling behind|losing)\b",
+    "meta_commentary": rf"\blet{A}s (?:walk through|dive|break (?:it|this) down|explore|unpack)\b|\bin this (?:section|post|article),? (?:we|I) will\b|\bwe will explore\b",
+}
+AI_TEMPLATE_RES = {k: re.compile(v, re.I) for k, v in AI_TEMPLATES.items()}
+
+
+def count_ai_templates(text):
+    return {k: len(r.findall(text)) for k, r in AI_TEMPLATE_RES.items() if r.search(text)}
+
 
 def strip_code(t):
     t = re.sub(r"```.*?```", " ", t, flags=re.S)
@@ -102,6 +121,7 @@ def lint(text, strip_quotes=False):
     paras = [p for p in re.split(r"\n\s*\n", raw) if p.strip()]
     v["long_paragraph(>6s)"] = sum(1 for p in paras if len(sentences(strip_code(p))) > 6)
     em = raw.count("—") + raw.count("–")
+    ai = count_ai_templates(text)
     total = sum(v.values())
     per100 = {k: round(x*100.0/words, 2) for k, x in v.items()}
     return {
@@ -109,6 +129,8 @@ def lint(text, strip_quotes=False):
         "violations": v, "total": total,
         "total_per100w": round(total*100.0/words, 2),
         "em_dash(slop-marker)": em,
+        "ai_template(slop-marker)": sum(ai.values()),
+        "ai_template_hits": ai,
         "longest_sentence_words": (max(longs)[0] if longs else max((wc(s) for s in sents), default=0)),
         "sample_marketing": list(dict.fromkeys(mh))[:6],
         "sample_banned": list(dict.fromkeys(bh))[:6],
@@ -118,8 +140,9 @@ def lint(text, strip_quotes=False):
 USAGE = """usage: ste-lint.py [--strip-quotes] [FILE ...]
 
 Score is violations per 100 words; lower is cleaner. With no FILE, reads stdin
-and prints JSON. em_dash is reported but excluded from the total, matching
-upstream.
+and prints JSON. em_dash and ai_template (chatbot sentence templates such as
+"That's not X. That's Y.") are reported but excluded from the total, so the
+score stays comparable with upstream.
 
   --strip-quotes   ignore text inside double quotes, so a document *about* slop
                    is not scored for the words it quotes in order to ban them
@@ -147,4 +170,4 @@ if __name__ == "__main__":
     for f in files: exp += sorted(glob.glob(f)) if any(c in f for c in "*?[") else [f]
     for f in exp:
         with open(f, encoding="utf-8", errors="replace") as fh: r = lint(fh.read(), strip_q)
-        print(f"{os.path.basename(f):32} words={r['words']:4d} total={r['total']:3d} per100w={r['total_per100w']:6.2f} em_dash={r['em_dash(slop-marker)']:2d}")
+        print(f"{os.path.basename(f):32} words={r['words']:4d} total={r['total']:3d} per100w={r['total_per100w']:6.2f} em_dash={r['em_dash(slop-marker)']:2d} ai_template={r['ai_template(slop-marker)']:2d}")

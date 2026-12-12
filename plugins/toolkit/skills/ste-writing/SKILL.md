@@ -109,6 +109,11 @@ you can execute the linter. This is the portable half of the skill.
    ("spin up")? Replace with a plain verb.
 6. Same thing named two ways? Pick one name.
 7. Any adjective that claims quality instead of showing it? Cut it.
+8. Any chatbot sentence template? Rewrite it as a plain statement of the fact.
+   The linter reports these as `ai_template`, apart from the score:
+   "That's not X. That's Y.", "In a world where…", "Most people… The few
+   who…", "Here's the truth:", "If you're not doing X, you're already behind",
+   and meta commentary such as "Let's walk through…".
 
 ## What this cannot do
 
