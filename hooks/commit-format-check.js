@@ -44,7 +44,7 @@ const path = require('path');
 const log = require(path.join(__dirname, 'lib', 'hook-logger.js'));
 const { resolveSegments, shellFor, repoAllows } = require(path.join(__dirname, 'lib', 'git-command.js'));
 const CF = require(path.join(__dirname, 'lib', 'commit-format.js'));
-const { readIssues } = require(path.join(__dirname, 'lib', 'read-issues-jsonl.js'));
+const { readRepoIssues } = require(path.join(__dirname, 'lib', 'read-issues-jsonl.js'));
 
 const HOOK = 'commit-format-check';
 
@@ -95,7 +95,7 @@ function usesBeads(cwd) {
  */
 function beadsState(cwd) {
   try {
-    const issues = readIssues(cwd);
+    const issues = readRepoIssues(cwd);
     return {
       claimed: issues.filter((i) => i && i.status === 'in_progress' && i.id).map((i) => i.id),
       all: issues.filter((i) => i && i.id).map((i) => i.id),
@@ -108,14 +108,13 @@ function beadsState(cwd) {
 /**
  * Does this message trace back to tracked work?
  *
- * Prefers an EXACT match against the repo's own issue ids, then an id with one
- * of the repo's own prefixes that the export has not caught up with yet. The shape-guessing
+ * Prefers an EXACT match against the repo's own issue ids. The shape-guessing
  * fallback misses short ids like `tt-1`, and a missed reference now blocks a
  * commit rather than just warning — so guessing is only acceptable when the real
  * id list is unavailable.
  */
 function isTraceable(message, ids) {
-  if (ids.length) return CF.referencesRepoIssue(message, ids).length > 0;
+  if (ids.length) return CF.referencesKnownIssue(message, ids).length > 0;
   return CF.findIssueRefs(message).length > 0;
 }
 

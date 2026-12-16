@@ -298,37 +298,6 @@ function referencesKnownIssue(text, ids) {
   return hits;
 }
 
-/**
- * Which ids this text cites that belong to this repo, including ids newer than
- * the export.
- *
- * `ids` comes from .beads/issues.jsonl, bd's export. The export lags the live
- * database: a git worktree holds the committed copy, and even a main checkout
- * misses an issue filed since the last export. Exact matching alone then calls
- * a real, freshly filed id unknown and blocks a correct commit. So an id that is
- * not in the list still counts when it carries one of this repo's own prefixes
- * (the part before its hash, e.g. `desk` in `desk-mza.8`). A made-up prefix, or
- * an id from another repo, still does not.
- */
-function idPrefix(id) {
-  return String(id).replace(/-[a-z0-9]+(?:\.\d+)*$/, '');
-}
-
-function referencesRepoIssue(text, ids) {
-  const exact = referencesKnownIssue(text, ids);
-  if (exact.length) return exact;
-  const prefixes = [...new Set((ids || []).filter(Boolean).map(idPrefix))].filter((p) => p && /^[a-z]/.test(p));
-  const s = String(text || '');
-  const hits = [];
-  for (const prefix of prefixes) {
-    const esc = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const re = new RegExp(`(^|[^\\w.-])(${esc}-[a-z0-9]{1,8}(?:\\.\\d+)*)(?=$|[^\\w-])`, 'g');
-    let m;
-    while ((m = re.exec(s)) !== null) hits.push(m[2]);
-  }
-  return [...new Set(hits)];
-}
-
 module.exports = {
   TYPES,
   RULE_PATH,
@@ -340,5 +309,4 @@ module.exports = {
   checkSubject,
   findIssueRefs,
   referencesKnownIssue,
-  referencesRepoIssue,
 };

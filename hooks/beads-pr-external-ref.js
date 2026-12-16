@@ -29,7 +29,7 @@ const { spawnSync } = require('child_process');
 const log = require(path.join(__dirname, 'lib', 'hook-logger.js'));
 const { commandSegments } = require(path.join(__dirname, 'lib', 'git-command.js'));
 const { findIssueRefs } = require(path.join(__dirname, 'lib', 'commit-format.js'));
-const { readIssues } = require(path.join(__dirname, 'lib', 'read-issues-jsonl.js'));
+const { readRepoIssues } = require(path.join(__dirname, 'lib', 'read-issues-jsonl.js'));
 const { makeBudget } = require(path.join(__dirname, 'lib', 'time-budget.js'));
 
 const HOOK = 'beads-pr-external-ref';
@@ -70,7 +70,7 @@ function prNumberFrom(data) {
 /** Ids that exist in THIS repo's beads — never stamp an id we cannot see. */
 function knownIds(cwd) {
   const ids = new Set();
-  try { for (const i of readIssues(cwd)) if (i && i.id) ids.add(i.id); } catch { /* no beads here */ }
+  try { for (const i of readRepoIssues(cwd)) if (i && i.id) ids.add(i.id); } catch { /* no beads here */ }
   return ids;
 }
 

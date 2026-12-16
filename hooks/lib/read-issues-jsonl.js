@@ -15,6 +15,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { mainRepoRoot } = require('./worktree-root.js');
 
 // All issue records from <beadsRoot>/.beads/issues.jsonl. Each line is one JSON
 // record; issues.jsonl can interleave non-issue rows, so we keep only records
@@ -41,6 +42,20 @@ function readIssues(beadsRoot) {
   }
 }
 
+// Issues for a checkout that may be a linked git worktree (cp-lcbs). bd exports
+// into the MAIN checkout; a worktree holds only the copy committed on its branch,
+// which can predate the issue being worked on and still list finished work as
+// claimed. So the main checkout's record wins, and ids only the worktree has are
+// kept. Outside a worktree this is readIssues().
+function readRepoIssues(dir) {
+  const local = readIssues(dir);
+  const main = mainRepoRoot(dir);
+  if (!main || main === dir) return local;
+  const byId = new Map(local.map((i) => [i.id, i]));
+  for (const i of readIssues(main)) byId.set(i.id, i);
+  return [...byId.values()];
+}
+
 const isOpen = (i) => !!(i && i.status && i.status !== 'closed');
 
 // Server-free `bd stale` approximation: open issues untouched for `days` days.
@@ -54,4 +69,4 @@ function staleOpen(issues, days = 14, nowMs = Date.now()) {
   });
 }
 
-module.exports = { readIssues, isOpen, staleOpen };
+module.exports = { readIssues, readRepoIssues, isOpen, staleOpen };

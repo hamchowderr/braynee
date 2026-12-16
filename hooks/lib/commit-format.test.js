@@ -16,7 +16,7 @@
 
 const {
   TYPES, SUBJECT_TARGET, flagValue, extractCommitMessage, commitMessageFor,
-  messageIsElsewhere, checkSubject, findIssueRefs, referencesKnownIssue, referencesRepoIssue,
+  messageIsElsewhere, checkSubject, findIssueRefs, referencesKnownIssue,
 } = require('./commit-format.js');
 const { commandSegments } = require('./git-command.js');
 
@@ -216,25 +216,6 @@ eq('a message with no id finds none', findIssueRefs('feat: add the login page').
 
   eq('an empty id list finds nothing', referencesKnownIssue('tt-42', []).length, 0);
   eq('empty text finds nothing', refs('').length, 0);
-}
-
-// ── referencesRepoIssue ──────────────────────────────────────────────────────
-// The id list is bd's export, which lags: a git worktree holds the committed
-// copy, so an issue filed after it was exported is missing. A commit citing that
-// real id was blocked as untraceable. An id with the repo's own prefix counts.
-{
-  // The real case: the committed export predated the whole knowbs-0mn epic.
-  const IDS = ['knowbs-h7a.36', 'knowbs-iiw', 'tt-1'];
-  const refs = (s) => referencesRepoIssue(s, IDS);
-
-  ok('a known id still matches exactly', refs('feat: x (knowbs-iiw)').includes('knowbs-iiw'));
-  ok('an id newer than the export, with the repo prefix, counts', refs('feat(desk): send notices as DMs (knowbs-0mn.7)').includes('knowbs-0mn.7'));
-  ok('a newer id in a Refs: footer counts', refs('feat: x\n\nRefs: knowbs-zz9').includes('knowbs-zz9'));
-  ok('a short-prefix repo id newer than the export counts', refs('fix: y (tt-9)').includes('tt-9'));
-  eq('an id from another repo does not count', refs('feat: x (desk-mza.8)').length, 0);
-  eq('a made-up prefix does not count', refs('feat: x (fake-123)').length, 0);
-  eq('the prefix inside a longer word does not count', refs('feat: x (myknowbs-abc)').length, 0);
-  eq('no ids means nothing', referencesRepoIssue('knowbs-0mn.7', []).length, 0);
 }
 
 // ── flagValue ────────────────────────────────────────────────────────────────
