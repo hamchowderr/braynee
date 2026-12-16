@@ -108,13 +108,14 @@ function beadsState(cwd) {
 /**
  * Does this message trace back to tracked work?
  *
- * Prefers an EXACT match against the repo's own issue ids. The shape-guessing
+ * Prefers an EXACT match against the repo's own issue ids, then an id with one
+ * of the repo's own prefixes that the export has not caught up with yet. The shape-guessing
  * fallback misses short ids like `tt-1`, and a missed reference now blocks a
  * commit rather than just warning — so guessing is only acceptable when the real
  * id list is unavailable.
  */
 function isTraceable(message, ids) {
-  if (ids.length) return CF.referencesKnownIssue(message, ids).length > 0;
+  if (ids.length) return CF.referencesRepoIssue(message, ids).length > 0;
   return CF.findIssueRefs(message).length > 0;
 }
 
