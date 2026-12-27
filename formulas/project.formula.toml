@@ -1,132 +1,295 @@
-# project — internal work. Your own projects, no client coordination overhead.
-# Pour with:  bd mol pour project --var name="..." --var deliverable="..."
-#
-# Use this for: braynee features, FiveM Studio work, Mastra template updates,
-# personal apps, internal tooling — anything without a paying client to sync
-# with. For client work, use the `engagement` formula instead.
+# project — from an approved PRD to a first feature the owner can open.
+# Planning happens before this, in /braynee:prd. Pour it in the project's own
+# folder. prd-seed puts the PRD's first milestone under `first` and every later
+# milestone under `rest`, so each gate holds the issues below it.
+
 formula     = "project"
 description = """
-Internal project — your own work, no client coordination. Four-step shape:
-scope what you're building, build it, QA against scope, ship. Add sub-issues
-under build for larger projects. For client work, use `engagement`.
+A new product with an approved PRD: set up the repo, turn the PRD into issues,
+check nothing was missed, build the first feature to a preview, have the PRD's
+customers try it, build the rest, check it is safe, check it live, close out.
+The owner opens three gates: before the first feature, before the rest, and
+after putting it live. A step a small project does not need is closed with a
+one-line reason.
 """
-version = 1
+version = 3
 type    = "workflow"
 
-[vars.name]
-description = "Short project name (e.g. 'braynee-secrets-guard', 'fivem-studio-map-panel')"
+[vars.prd]
+description = "PRD file name without .md, exactly as in the PRDs folder (e.g. 'Booking-Page')"
 required    = true
 
-[vars.deliverable]
-description = "One-sentence description of what you're building"
-required    = true
-
-# -----------------------------------------------------------------------------
-
 [[steps]]
-id    = "scope"
-title = "Scope: {{name}}"
+id     = "setup"
+title  = "Set up the project: {{prd}}"
+labels = ["flow:setup", "flow-prd:{{prd}}"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "sonnet", execution_reasoning_effort = "medium", execution_mode = "review" }
 description = """
-Write down what {{name}} is and isn't. One paragraph in the project's vault
-note (or a code comment if it's that small) covering:
+Work in the project's own folder, never the vault. Look before creating: reuse
+what exists.
 
-- The deliverable in one sentence: {{deliverable}}
-- Done criteria: what must be true to consider this shipped?
-- Explicitly out-of-scope: what you are NOT doing.
-- Secrets home: capture the expected key NAMES (names only) and seed them as
-  `YOUR_KEY_HERE` placeholders — scoped to this project in your secrets manager
-  (e.g. Infisical `--path=/{{name}}`) and/or a `.env.example`. Never a real
-  value; never run a value-printing read (the get / list / export family).
-
-Keep it short. The point is to commit to a definition before you start
-building, not to write a PRD.
+- Private GitHub repo with the house defaults applied.
+- Hosting connected to the repo, so every PR gets its own preview link. Use the
+  host the PRD names. Check it with the first PR.
+- The project's vault note, linked to the PRD.
+- A private Dolt remote for this beads database, pushed once.
+- Every key the PRD needs, by NAME, as a placeholder in the secrets manager and
+  in `.env.example`. Never read or print a value. List the ones the owner fills.
+- The project's board (`/braynee:board`).
+- The merge slot, once: `bd merge-slot create`, then
+  `bd update <prefix>-merge-slot --type gate`. As a plain task it tops `bd ready`.
+- Work another project must finish first, as a cross-project link:
+  `bd dep add <issue> external:<project>:<capability>`. Only if the PRD names it.
 
 ## Acceptance Criteria
-- The scope for {{name}} is written down where the project keeps its notes:
-  deliverable, done criteria, and out-of-scope list.
-- Every done criterion is checkable (a command, a test, or an observable
-  result), not a feeling.
-- Expected secret NAMES are recorded, with placeholders only â€” no value
-  appears anywhere.
+- The repo is private and has the house defaults.
+- A PR in this repo produces a working preview link.
+- The project's vault note exists and links the PRD.
+- `bd dolt push` succeeds and the remote is not the git origin.
+- Every key the PRD names exists as a placeholder, and the owner has the list.
+- The board shows this project.
 """
 
-# -----------------------------------------------------------------------------
-
 [[steps]]
-id    = "build"
-title = "Build: {{name}}"
-needs = ["scope"]
+id     = "issues"
+title  = "Turn the PRD into issues: {{prd}}"
+needs  = ["setup"]
+labels = ["flow:issues", "flow-prd:{{prd}}"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
 description = """
-Implement {{deliverable}} against the scope.
+Run `prd-seed.mjs "{{prd}}"`, then the `braynee:beads-enricher` agent for the
+label `prd:{{prd}}`. prd-seed refuses a PRD the owner has not approved; if it
+does, stop and tell them.
 
-- Work in small, reviewable commits (or just commits — no PRs needed for
-  internal work unless you specifically want a review trail).
-- If the build is large, spawn sub-issues under this one and wire them with
-  `bd dep add`. Close this issue only when all sub-work is done.
-- Never commit secrets — `infisical run` to inject; placeholders only in
-  any `.env` files.
+Record each choice the PRD settled (sign-in, hosting, stack, pricing) as a
+`decision` issue labelled `flow-prd:{{prd}}`, with the Decision, Rationale and
+Alternatives Considered sections, then close it so it is not listed as work. A later change of mind is a new decision:
+`bd supersede <old> --with <new>`.
 
-## Design
-Build against the written scope only. Split large work into child issues
-linked with `bd dep add` so each piece can be closed on its own evidence.
+Links live on the issue they belong to, always under these names:
+`bd update <id> --set-metadata link_research=<url>` and likewise link_design,
+link_pr, link_preview, link_icp, link_before, link_after. The PRD itself is the
+issue's spec id.
+
+Before a Design describes custom code, read the official docs of the tools
+already in the stack. If one of them does the job, use it. Name the page in the
+Design and set link_research.
 
 ## Acceptance Criteria
-- {{deliverable}} is implemented and every scoped done criterion has code
-  or content behind it.
-- All child issues opened under this step are closed.
-- The project's own checks (lint / typecheck / tests, where they exist)
-  pass on the final commit.
-- No secret value is committed.
+- The PRD reads `seeded: true`.
+- Every seeded issue has a Design, an Acceptance and its execution metadata.
+- Issues are linked in build order and `bd dep cycles` is clean.
+- Every settled choice has a closed decision issue.
+- Every Design that relies on an outside tool links the docs page it follows.
 """
 
-# -----------------------------------------------------------------------------
-
 [[steps]]
-id    = "qa"
-title = "QA: {{name}}"
-needs = ["build"]
+id     = "check"
+title  = "Check nothing was missed: {{prd}}"
+needs  = ["issues"]
+labels = ["flow:check", "flow-prd:{{prd}}"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
 description = """
-Verify {{name}} works against the scope's done criteria. Tier the check to
-the work:
+Run `prd-coverage.mjs "{{prd}}"`, then have an agent that did not write the
+issues read the PRD against them. Anything new is a PRD change: update the PRD
+and ask the owner to approve it again.
 
-- Code: run the relevant test layer (unit + the live/sandbox layer if there
-  is one — both, per the verify-behavior-not-just-logic rule).
-- Plugin/hook (braynee, insightful): both `bin/braynee-self-test` AND a
-  live `--plugin-dir` sandbox run.
-- Agent / service: end-to-end happy path + 2-3 failure cases.
-- Doc / vault note: read it back end to end, fix any drift.
+Then check that every key the first feature needs is filled in, for local and
+preview, by name only and never by value. Ask the owner once for the missing ones.
 
-Every done-criterion gets a tick or a written reason it doesn't apply.
+Then tell the owner in plain words what the first feature is, what they will be
+able to open, and what paid calls it will make. Stop there.
 
 ## Acceptance Criteria
-- Every done criterion from the scope is marked passed, or carries a
-  written reason it does not apply.
-- The check matches the work tier above, and the evidence (test output,
-  sandbox log, read-back) is linked in the close reason.
-- Any defect found is fixed or filed as its own issue before this closes.
+- `prd-coverage.mjs` reports every criterion has a written issue.
+- The second read found nothing missing, or what it found is in the PRD.
+- Every key the first feature needs is filled in for local and preview.
+- The owner has the first-feature summary.
 """
 
-# -----------------------------------------------------------------------------
-
 [[steps]]
-id    = "ship"
-title = "Ship: {{name}}"
-needs = ["qa"]
+id     = "first"
+type   = "epic"
+title  = "Build the first feature: {{prd}}"
+needs  = ["check"]
+labels = ["flow:first", "flow-prd:{{prd}}"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
 description = """
-Take {{name}} to its final home:
+Build only the issues under this epic, with tests.
 
-- Code in a deployed app: merge + deploy.
-- Plugin (braynee/insightful/etc.): copy fixed files into the live cache
-  dir at ~/.claude/plugins/cache/<plugin>/ and restart CC. No PR, no push,
-  unless you've explicitly decided to.
-- Doc / vault note: file it under the correct PARA location.
+For every issue:
+- Before changing anything, record its real state now. After the change, record
+  the same steps again. Video for anything you click through
+  (`agent-browser record start <file>.webm`, then `record stop`), a picture for
+  one still screen. Save both with `proof.mjs <issue> before|after <file>`. It
+  prints the text for the PR, where a video plays; check that both show there. In a
+  cloud session the files wait on a branch: say so in the PR, and run
+  `proof.mjs --collect` on the owner's computer before the owner reviews. Use made-up data. Nothing there yet: record that. A mockup is the
+  plan, never the before. Nothing to see: use the output instead.
+- Look at both. What was asked for changed, and nothing else did.
+- A question comes up: make it a research issue and let the work wait for it.
+  `bd create "<question>" -t spike --acceptance "Answered, with a source" --deps discovered-from:<issue> -d "<text>"`
+  with a `## Goal` and a `## Findings` heading, then
+  `bd dep add <issue> <spike>`. Read first. If reading does not settle it, try it
+  in a throwaway worktree and delete the code. Write the answer and its sources
+  under Findings, set link_research, and close it with what was chosen.
+- An idea for later: `bd create "<idea>" -t chore -l later
+  --deps discovered-from:<issue>`, then `bd defer <id>`. Keep building.
+- AI features run on mocked answers first. Before a paid call, tell the owner
+  what it costs and wait.
+- When stopping, add a plain note to this epic: what works, what is next, what
+  the owner must do. `bd update <epic> --append-notes "<note>"`.
 
-Verify it works in the final location (not just that deploy succeeded).
-Then close this issue with a note pointing at the result.
+- `bd swarm validate <this epic>` shows the waves, then `bd swarm create` it.
+- One agent per issue in a wave, each in its own `bd worktree create`. An issue
+  that touches the same files as another waits for it.
+- Finished work goes onto this epic's one branch, one agent at a time:
+  `bd merge-slot acquire --wait`, then `bd merge-slot release`. Then
+  `bd worktree remove <name> --merged-into <epic branch>`.
+
+Open one PR for the epic. Hold the customer test on its checks:
+`bd gate create --type=gh:run --blocks <customer test step> --await-id=<run id>`.
+Set link_pr and link_preview. Never merge and never deploy to
+production.
 
 ## Acceptance Criteria
-- {{name}} is in its final location (deployed, installed, or filed).
-- It is verified working THERE â€” a behavior check, not only a successful
-  deploy or copy.
-- The close reason points at the result (URL, path, version, or commit).
+- Every issue under this step is closed with evidence.
+- Every issue has link_before and link_after, or its before and after output.
+- The PR is open and its checks are green.
+- The preview link is on this issue and the first feature works there.
+"""
+
+  # The owner says "start". Attaches to the step directly above.
+  [steps.gate]
+  type = "human"
+
+[[steps]]
+id     = "icp"
+title  = "Try it as the customer: {{prd}}"
+needs  = ["first"]
+labels = ["flow:icp", "flow-prd:{{prd}}"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+description = """
+One fresh agent per customer under the PRD's \"ICP Test\". Give it that
+customer's block and the preview link only: no PRD, no code, no issue list. It
+uses the preview in a real browser, on that customer's device size, and tries to
+finish the job. Use made-up data and never a real payment.
+
+Each agent gets its own hidden browser: a config file with `{"headed": false}`
+in `AGENT_BROWSER_CONFIG` and its own `--session <name>`, on every command,
+status checks included. Close each session when its test ends.
+
+Each reports: finished or not, every place it hesitated or guessed, words it did
+not understand, what it expected instead, with a screenshot of each.
+
+Check each problem in the app yourself. Fix the ones that stop the job on the
+same branch, then run a new agent. File the others as issues under `rest`. Then
+give the owner the preview link and the results, and stop. These are simulated
+customers: they show where the app is confusing, not whether people will buy.
+
+## Acceptance Criteria
+- Every customer in the PRD finished the job on the current preview, without help.
+- Every problem found is fixed, filed, or answered with a reason.
+- link_icp on this step opens the results.
+- The owner has the preview link, the results and the screenshots.
+"""
+
+[[steps]]
+id     = "rest"
+type   = "epic"
+title  = "Build the rest: {{prd}}"
+needs  = ["icp"]
+labels = ["flow:rest", "flow-prd:{{prd}}"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+description = """
+Each later milestone is under this step: an epic when it holds several issues, a
+plain issue when it is one. Work through them in build order, one story per PR.
+The owner merges each one. Work the same way as the first feature: video or
+picture before and after, research issues, later ideas, notes. A big one also gets a
+swarm, worktrees and the merge slot.
+
+When a PR is open, hold the next piece until the owner merges it:
+`bd gate create --type=gh:pr --blocks <next piece> --await-id=<PR number>`.
+Before each PR is handed over, repeat the customer test as a temporary run that
+leaves no issues behind: `bd mol wisp icp-test --var prd={{prd}} --var preview=<url>`.
+
+## Acceptance Criteria
+- Every issue under this step is closed with evidence.
+- Every issue has link_before and link_after, or its before and after output.
+- `prd-coverage.mjs "{{prd}}"` still reports complete.
+- Every customer under the PRD's ICP Test finished their job on the final preview.
+"""
+
+  # The owner has looked at the first feature. Attaches to the step above.
+  [steps.gate]
+  type = "human"
+
+[[steps]]
+id     = "safe"
+title  = "Check it is safe to launch: {{prd}}"
+needs  = ["rest"]
+labels = ["flow:safe", "flow-prd:{{prd}}"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+description = """
+An agent that did not build it checks the preview and the code:
+
+- Sign-in works, and one customer cannot open another's data. Try it with two
+  made-up accounts.
+- No key is in the code, the page or the logs.
+- Live has every key it needs, by name. Live and preview do not share a database.
+- There is a backup, and the way back to the last version has been tried on the
+  preview.
+
+Fix what it finds. Then tell the owner it is ready and exactly how to put it
+live. The owner puts it live, never an agent.
+
+## Acceptance Criteria
+- Every check above has a result, and nothing serious is open.
+- The way back was tried and worked.
+- The owner has the steps to put it live.
+"""
+
+[[steps]]
+id     = "live"
+title  = "Check the live site: {{prd}}"
+needs  = ["safe"]
+labels = ["flow:live", "flow-prd:{{prd}}"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+description = """
+The owner has put it live. Open the live address, not the preview, and finish
+each customer's job from the PRD's ICP Test on their device size. Use made-up data
+and never a real payment. Read the live logs for errors.
+
+If the main job fails, tell the owner at once with the way back to the last version.
+
+## Acceptance Criteria
+- Every customer job finishes on the live address.
+- The live logs show no new errors.
+- A video of the main job on the live address is linked on this issue.
+"""
+
+  # The owner has put it live. Attaches to the step above.
+  [steps.gate]
+  type = "human"
+
+[[steps]]
+id     = "close"
+title  = "Close out: {{prd}}"
+needs  = ["live"]
+labels = ["flow:close", "flow-prd:{{prd}}"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "sonnet", execution_reasoning_effort = "medium", execution_mode = "review" }
+description = """
+- README for the people who use it, CLAUDE.md for agents, the vault note for the
+  owner: all match what is live.
+- Every open issue is really open. Close what is done, with evidence.
+- Show the owner the ideas saved for later: `bd list -l later --status deferred`.
+- One issue to check the PRD's success number, snoozed to its date:
+  `bd defer <id> --until=<date>`.
+- Stop servers and browsers this work started. `bd dolt push`.
+
+## Acceptance Criteria
+- README, CLAUDE.md and the vault note match the live version.
+- No finished work is still open.
+- The success-number check exists with a date.
+- The owner has a short note: what is live, what is left, what is for later.
 """

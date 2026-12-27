@@ -28,8 +28,9 @@ can be added or removed.
 
 | Formula | Use when |
 |---|---|
-| **project** | Your own work. Internal projects, no client coordination. 4 steps: scope → build → qa → ship. |
+| **project** | A new product with an approved PRD. 9 steps: setup → issues → check → first feature → try it as the customer → the rest → safe to launch → check it live → close out. The owner opens three gates: before the first feature, before the rest, and after putting it live. |
 | **engagement** | Paid client work. 7 steps: discovery → scope → build → qa → review → ship → handoff. Two human gates (discovery, review). |
+| **icp-test** | Repeat the customer test on a preview. Temporary: run it with `bd mol wisp`, never pour. |
 | **braynee-release** | Shipping a new braynee plugin version. 4 steps: selftest → sandbox → deploy-cache → bump. No PR. |
 
 ## Workflow
@@ -50,8 +51,9 @@ quick reference, the formula files are authoritative):
 
 | Formula | Required | Optional |
 |---|---|---|
-| project | `name`, `deliverable` | — |
+| project | `prd` (the PRD file name, without `.md`) | — |
 | engagement | `client`, `deliverable` | `reference` |
+| icp-test | `prd`, `preview` | — |
 | braynee-release | `version` (semver `X.Y.Z`) | — |
 
 ### 3. Dry-run first

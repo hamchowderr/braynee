@@ -186,7 +186,31 @@ function deny(reason, event = 'PreToolUse') {
   process.exit(exitCode);
 }
 
+/**
+ * Shape of "ask the owner before this runs". Only Claude Code can show that
+ * prompt from a hook, so it must be positively identified: it sets
+ * CLAUDE_PROJECT_DIR, and never PLUGIN_ROOT (Codex) or MASTRA_HOOK_EVENT. Any
+ * other host gets a plain block, because an ignored "ask" would let it through.
+ */
+function askPayload(question, event = 'PreToolUse', env = process.env) {
+  const text = String(question);
+  if (env.CLAUDE_PROJECT_DIR && !env.PLUGIN_ROOT && !env.MASTRA_HOOK_EVENT) {
+    return { stream: 'stdout', exitCode: 0, text: JSON.stringify({ hookSpecificOutput: {
+      hookEventName: event, permissionDecision: 'ask', permissionDecisionReason: text } }) };
+  }
+  return { stream: 'stderr', exitCode: 2, text: `BLOCKED: this needs the owner's approval. ${text} The owner can run the command in their own terminal.` };
+}
+
+/** Have the owner decide, or block where the host cannot ask. */
+function ask(question, event = 'PreToolUse') {
+  const { stream, text, exitCode } = askPayload(question, event);
+  process[stream].write(text);
+  process.exit(exitCode);
+}
+
 module.exports = {
+  ask,
+  askPayload,
   parse,
   read,
   readStdin,

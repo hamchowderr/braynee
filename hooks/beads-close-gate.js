@@ -13,6 +13,10 @@
 // exit 0), or hard-BLOCKED (exit 2) when BRAYNEE_CLOSE_GATE=block. Disable with
 // BRAYNEE_CLOSE_GATE=off. Only gates feature/task/bug issues; --force bypasses.
 //
+// Proof (always blocks): an issue whose acceptance names link_before / link_after
+// cannot be closed until its metadata holds both, set by scripts/proof.mjs.
+// --force does not skip this; BRAYNEE_CLOSE_GATE=off does.
+//
 // Self-gates in JS (never the hooks.json `if` field — version-unreliable): it
 // exits 0 immediately unless the command is a bd close/close-update in a beads
 // repo, before any side effect.
@@ -22,6 +26,8 @@ const fs = require('fs');
 const path = require('path');
 const bdJsonLib = require(path.join(__dirname, 'lib', 'bd-json.js'));
 const log = require(path.join(__dirname, 'lib', 'hook-logger.js'));
+const { splitSegments, tokenize, stripHeredocBodies } = require(path.join(__dirname, 'lib', 'shell-parse.js'));
+const { toNativePath } = require(path.join(__dirname, 'lib', 'git-command.js'));
 const { makeBudget } = require(path.join(__dirname, 'lib', 'time-budget.js'));
 
 const HOOK = 'beads-close-gate';
@@ -81,6 +87,31 @@ function hasVerifyEvidence(issue, reason) {
   return false;
 }
 
+// Links the acceptance asks for that are not on the issue. The same link for both
+// is no proof of a change.
+function missingProof(issue) {
+  const wanted = ['link_before', 'link_after'].filter((k) => String((issue && issue.acceptance_criteria) || '').includes(k));
+  const md = (issue && issue.metadata) || {};
+  const lacking = wanted.filter((k) => !String(md[k] || '').trim());
+  if (!lacking.length && wanted.length === 2 && md.link_before === md.link_after) return ['link_after (same as link_before)'];
+  return lacking;
+}
+
+// Every close in a command, with the folder it runs in: `cd x && bd close y`.
+function parseCloses(command, cwd) {
+  const out = [];
+  let dir = cwd;
+  const parts = splitSegments(stripHeredocBodies(command));
+  for (let s = 0; s < parts.length; s += 2) {
+    const seg = String(parts[s]).trim();
+    const argv = tokenize(seg);
+    if (/^(cd|pushd|set-location|sl)$/i.test(argv[0] || '') && argv[1]) { dir = path.resolve(dir, toNativePath(argv[argv.length - 1])); continue; }
+    const c = parseClose(seg);
+    if (c && c.ids.length) out.push({ ...c, dir });
+  }
+  return out;
+}
+
 function main() {
   let input = '';
   process.stdin.setEncoding('utf8');
@@ -93,21 +124,32 @@ function main() {
     const cwd = data.cwd || process.cwd();
 
     // Self-gate: only bd close / close-update, in a beads repo.
-    if (!/^\s*bd\s+(close|update)\b/i.test(cmd)) process.exit(0);
-    if (!fs.existsSync(path.join(cwd, '.beads'))) process.exit(0);
-    const parsed = parseClose(cmd);
-    if (!parsed || parsed.ids.length === 0) process.exit(0);
-    if (parsed.force) process.exit(0); // explicit override
+    if (!/\bbd\s+(close|update)\b/i.test(cmd)) process.exit(0);
+    const closes = parseCloses(cmd, cwd).filter((c) => fs.existsSync(path.join(c.dir, '.beads')));
+    if (!closes.length) process.exit(0);
 
     const flagged = [];
-    for (const id of parsed.ids) {
-      const issue = showIssue(id, cwd);
+    const unproven = [];
+    for (const parsed of closes) for (const id of parsed.ids) {
+      const issue = showIssue(id, parsed.dir);
       if (!issue) continue;                            // can't read it → don't get in the way
+      const lacking = missingProof(issue);
+      if (lacking.length) unproven.push(`${id} needs ${lacking.join(' and ')}`);
+      if (parsed.force) continue;                      // explicit override of the verify note
       const type = (issue.issue_type || issue.type || '').toLowerCase();
       if (type && !GATED_TYPES.has(type)) continue;    // epic/decision/chore exempt
       if (!hasVerifyEvidence(issue, parsed.reason)) flagged.push(id);
     }
 
+    if (unproven.length) {
+      log.warn(HOOK, `blocked close without before/after: ${unproven.join('; ')}`);
+      process.stderr.write(
+        `BLOCKED: ${unproven.join('; ')}. Its acceptance asks for a video or picture of the state before and after. ` +
+        `Save each with \`node ${path.join(__dirname, '..', 'scripts', 'proof.mjs').replace(/\\/g, '/')} <issue> before|after <file>\`, look at both, then close. ` +
+        `If the before was missed, record it from the version before this change.`
+      );
+      process.exit(2);
+    }
     if (flagged.length === 0) process.exit(0);
 
     const ids = flagged.join(', ');
@@ -146,4 +188,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { parseClose, hasVerifyEvidence, VERIFY_RE, GATED_TYPES };
+module.exports = { missingProof, parseCloses, parseClose, hasVerifyEvidence, VERIFY_RE, GATED_TYPES };

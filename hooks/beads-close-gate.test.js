@@ -7,7 +7,8 @@
 // unverified close through silently.
 
 const assert = require('assert');
-const { parseClose, hasVerifyEvidence, VERIFY_RE, GATED_TYPES } = require('./beads-close-gate.js');
+const path = require('path');
+const { missingProof, parseCloses, parseClose, hasVerifyEvidence, VERIFY_RE, GATED_TYPES } = require('./beads-close-gate.js');
 
 const tests = [];
 function test(name, fn) { tests.push({ name, fn }); }
@@ -74,6 +75,22 @@ test('hasVerifyEvidence ignores acceptance_criteria (the plan, not evidence)', (
   // acceptance_criteria says "verified via self-test" but it is the PLAN — the
   // gate must not treat that as evidence, so an evidence-free close still flags.
   assert.ok(!hasVerifyEvidence({ notes: '', acceptance_criteria: 'verified via self-test' }, ''));
+});
+
+// ── proof ────────────────────────────────────────────────────────────────────
+test('missingProof asks only for what the acceptance names', () => {
+  const acc = 'Books a slot. Before and after are recorded (link_before, link_after).';
+  assert.deepStrictEqual(missingProof({ acceptance_criteria: 'Books a slot' }), []);
+  assert.deepStrictEqual(missingProof({ acceptance_criteria: acc }), ['link_before', 'link_after']);
+  assert.deepStrictEqual(missingProof({ acceptance_criteria: acc, metadata: { link_before: 'a' } }), ['link_after']);
+  assert.strictEqual(missingProof({ acceptance_criteria: acc, metadata: { link_before: 'a', link_after: 'a' } }).length, 1);
+  assert.deepStrictEqual(missingProof({ acceptance_criteria: acc, metadata: { link_before: 'a', link_after: 'b' } }), []);
+});
+
+test('parseCloses finds a close after cd or in a chain', () => {
+  const c = parseCloses('cd sub && bd close cp-1 --force; bd ready; bd update cp-2 --status closed', path.resolve('/r'));
+  assert.deepStrictEqual(c.map((x) => [x.ids[0], x.dir]), [['cp-1', path.resolve('/r/sub')], ['cp-2', path.resolve('/r/sub')]]);
+  assert.deepStrictEqual(parseCloses('echo "bd close cp-1"', '/r'), []);
 });
 
 // ── GATED_TYPES ──────────────────────────────────────────────────────────────

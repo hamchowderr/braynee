@@ -62,6 +62,9 @@ const fm = [
   'status: draft',
   'build_status: drafting',
   ...(client ? [`client: ${client}`] : []),
+  'gap_review: ""',
+  'approved_at: ""',
+  'approved_hash: ""',
   'seeded: false',
   'seeded_at: ""',
   'seeded_count: 0',
@@ -82,13 +85,27 @@ One-paragraph elevator pitch. What is being built, for whom, and why now.
 
 ---
 
+## Research
+
+- **Verdict:** <build it, add it to something we have, or drop it, and why>
+
+| Question | What we found | Decision | Source |
+|---|---|---|---|
+| | | | |
+
+## Look
+
+- **Picked:** <link to the mockup the owner chose, or "no screens">
+
+---
+
 ## MVP Definition
 
 > Lock these three before writing Acceptance Criteria. PRDs without this section are not seedable.
 
 ### Auth
 
-<approach (Clerk / Supabase / custom), SSO needs, org/team support>
+<approach (Better Auth / Supabase Auth / none), SSO needs, org/team support>
 
 ### Freemium
 
@@ -150,6 +167,20 @@ The first time a user experiences the core value.
 
 ---
 
+## ICP Test
+
+> One block per customer who will try the app before the owner reviews it.
+
+### <customer name or role>
+
+- **Who:** <business, size, role>
+- **Job:** <what they came to get done, in their words>
+- **Knows:** <what they already understand, and what they do not>
+- **Device:** <phone or computer>
+- **Done when:** <the result they can see>
+
+---
+
 ## User Journeys
 
 ### Happy path
@@ -186,9 +217,12 @@ The first time a user experiences the core value.
 
 ## Acceptance Criteria
 
-### Milestone: MVP
+### Milestone: First Feature
 
 - [ ] **[P0] First criterion** — what must be true / observable for this to count as done
+
+### Milestone: MVP
+
 - [ ] **[P1] Second criterion** — …
 - [ ] **[P2] Third criterion** — …
 
@@ -252,4 +286,4 @@ console.log(`Folder join key: ${folder} → ${path.join(projectsRoot, folder)}/`
 if (!isProjectsDirConfigured()) {
   console.log(`(projects root defaults to ~/code — set BRAYNEE_PROJECTS_DIR if your repos live elsewhere)`);
 }
-console.log(`Next: fill in sections, then run prd-seed.mjs "${slug}" to create bd issues.`);
+console.log(`Next: fill in the sections, get a gap review, then ask the owner to approve it (prd-approve.mjs "${slug}"). Issues are created only after that.`);

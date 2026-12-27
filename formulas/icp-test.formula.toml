@@ -1,0 +1,51 @@
+# icp-test — repeat the customer test on a preview. A wisp: nothing it creates is
+# kept or synced; problems it finds become real issues before it is burned.
+
+formula     = "icp-test"
+description = """
+Try a preview as each customer in the PRD, keep what matters as real issues,
+then discard the run. Use `bd mol wisp`, not `bd mol pour`.
+"""
+version = 1
+type    = "workflow"
+phase   = "vapor"
+
+[vars.prd]
+description = "PRD file name without .md"
+required    = true
+
+[vars.preview]
+description = "Preview link to test"
+required    = true
+
+[[steps]]
+id    = "try"
+title = "Try {{preview}} as each customer: {{prd}}"
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+description = """
+One fresh agent per customer under the PRD's "ICP Test". Give it that customer's
+block and the link only. It uses a real browser at that customer's device size,
+with made-up data and never a real payment, and reports: finished or not, where
+it hesitated, words it did not understand, a screenshot of each.
+
+Each agent gets its own hidden browser: a config file with `{"headed": false}`
+in `AGENT_BROWSER_CONFIG` and its own `--session <name>`, on every command,
+status checks included. Close each session when its test ends.
+
+## Acceptance Criteria
+- Every customer in the PRD has a report with a finished or not-finished result.
+"""
+
+[[steps]]
+id    = "keep"
+title = "Keep what matters: {{prd}}"
+needs = ["try"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+description = """
+Check each problem in the app yourself. Fix what stops the job and test again.
+File the rest as real issues. Set link_icp on the epic, then `bd mol burn` this run.
+
+## Acceptance Criteria
+- Every confirmed problem is fixed or is a real issue.
+- link_icp on the epic opens the results.
+"""

@@ -84,6 +84,12 @@ bd update <id> --description "..." --design "..." --acceptance "..."
 bd export --all --include-memories -o .beads/issues.jsonl   # flush — see warning below
 ```
 
+If the result can be seen in a browser or app, its acceptance includes, word for word:
+"Before and after are recorded (link_before, link_after)." braynee refuses to close an
+issue that says this until both links are set.
+If the Design relies on an outside tool, read that tool's official docs page and set
+`link_research` to it. Prefer what the tool already does over custom code.
+
 ### 3. Wire build-order dependencies (you OWN this)
 Infer the order from the issues + architecture and link it so parallel work is
 visible and nothing starts before its foundation:

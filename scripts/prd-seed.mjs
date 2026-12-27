@@ -30,6 +30,7 @@ const { getVaultRoot } = require('./lib/vault-root.js');
 const CORE = require('./lib/prd-seed-core.js');
 // cp-s4uw: shared PRD path resolution — monolithic AND folder-form PRDs.
 const PRDP = require('./lib/prd-paths.js');
+const APPROVAL = require('./lib/prd-approval.js');
 
 const VAULT = getVaultRoot();
 const PRD_DIR = path.join(VAULT, '2. Areas', 'Product Manager', 'PRDs');
@@ -173,6 +174,17 @@ const body = sectionFiles.length
 // re-run is a clean no-op; a partial one creates only the missing gap.
 if (!fm.folder) { console.error(`PRD has no folder field — cannot determine target repo`); process.exit(1); }
 
+// No issue is created from a PRD the owner has not approved as it stands.
+const approval = APPROVAL.approvalState(fm, PRDP.prdFullText(prdPath, PRD_DIR));
+if (!approval.ok && !dryRun) {
+  console.error(approval.reason === 'not-approved'
+    ? `Not seeded: the owner has not approved this PRD.`
+    : `Not seeded: the PRD changed after it was approved on ${fm.approved_at}.`);
+  console.error(`Ask the owner to read it, then run prd-approve.mjs "${path.basename(prdPath, '.md')}".`);
+  process.exit(1);
+}
+if (!approval.ok) console.log(`[dry-run] Not approved yet (${approval.reason}): a real seed would refuse.`);
+
 const repoDir = path.join(CODE_DIR, fm.folder);
 if (!fs.existsSync(repoDir)) {
   console.error(`Target repo not found: ${repoDir}`);
@@ -237,6 +249,25 @@ function nextStepLine(prdName, repo) {
     `until it runs, braynee's claim gate refuses to start these issues.`;
 }
 
+// Steps poured from the `project` recipe for this PRD. Issues go under them, so
+// the recipe's approvals hold the issues too. No recipe poured: no parent.
+function flowSteps() {
+  const out = {};
+  let rows = [];
+  try {
+    rows = require(path.join(import.meta.dirname, '..', 'hooks', 'lib', 'bd-json.js')).parse(execSync('bd list -n 0 --json', { cwd: repoDir, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }).trim() || '[]') || [];
+  } catch { return out; }
+  for (const r of rows) {
+    const l = r.labels || [];
+    if (!l.includes(`flow-prd:${path.basename(prdPath, '.md')}`)) continue;
+    for (const f of ['flow:first', 'flow:rest']) if (l.includes(f)) out[f] = r.id;
+  }
+  return out;
+}
+const steps = flowSteps();
+const epics = new Map();
+if (steps['flow:first'] && steps['flow:rest']) console.log(`Project recipe found: first feature under ${steps['flow:first']}, the rest under ${steps['flow:rest']}.\n`);
+
 function buildCreateCmd(item) {
   const labels = [];
   if (item.milestone) labels.push(`milestone:${item.milestone.replace(/\s+/g, '_')}`);
@@ -246,7 +277,10 @@ function buildCreateCmd(item) {
   // Always pass --acceptance: under validation.on-create=error a task without
   // one is refused, and the PRD line is the criterion (see seededAcceptance).
   const accFlag = `--acceptance ${JSON.stringify(CORE.seededAcceptance(item))}`;
-  return `bd create ${JSON.stringify(item.title)} -p ${PRIORITY_FLAG[item.priority]} ${descFlag} ${accFlag} ${labelArgs}`.trim();
+  const flow = CORE.flowFor(item, items);
+  const parent = (flow === 'flow:rest' && epics.get(item.milestone)) || steps[flow];
+  const parentFlag = parent ? `--parent ${parent} --no-inherit-labels` : '';
+  return `bd create ${JSON.stringify(item.title)} -p ${PRIORITY_FLAG[item.priority]} ${descFlag} ${accFlag} ${labelArgs} ${parentFlag} --spec-id ${JSON.stringify(`PRD: ${path.basename(prdPath, '.md')}`)}`.trim();
 }
 
 if (dryRun) {
@@ -271,6 +305,25 @@ const missing = items.filter(it => !before.titles.has(it.title.trim()));
 const alreadyPresent = items.length - missing.length;
 if (alreadyPresent > 0) {
   console.log(`${alreadyPresent}/${items.length} acceptance criteria already present in target — reconciling, creating only the ${missing.length} missing.\n`);
+}
+
+// One epic per later milestone with several issues, under the recipe's `rest` step, reused on a re-run.
+// The first milestone needs none: the `first` step is its epic.
+if (steps['flow:rest']) {
+  const slug = path.basename(prdPath, '.md');
+  const existing = require(path.join(import.meta.dirname, '..', 'hooks', 'lib', 'bd-json.js'))
+    .parse(execSync(`bd list -l ${JSON.stringify(`flow-prd:${slug}`)} -t epic --all -n 0 --json`, { cwd: repoDir, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }).trim() || '[]') || [];
+  for (const ms of CORE.epicMilestones(items)) {
+    if (!missing.some((i) => i.milestone === ms)) continue;
+    const title = `${ms}: ${slug}`;
+    const found = existing.find((e) => e.title === title);
+    if (found) { epics.set(ms, found.id); continue; }
+    const meta = '--metadata "{\\"execution_agent_type\\":\\"general-purpose\\",\\"execution_suggested_model\\":\\"opus\\",\\"execution_reasoning_effort\\":\\"high\\",\\"execution_mode\\":\\"review\\"}"';
+    const out = execSync(`bd create ${JSON.stringify(title)} -t epic -d ${JSON.stringify(`The "${ms}" milestone of the PRD ${slug}.`)} --acceptance ${JSON.stringify('Every issue under this epic is closed with evidence.')} -l ${JSON.stringify(`flow-prd:${slug}`)} --parent ${steps['flow:rest']} --no-inherit-labels ${meta} --json`, { cwd: repoDir, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const made = JSON.parse(out);
+    epics.set(ms, (Array.isArray(made) ? made[0] : made).id);
+    console.log(`✓ epic ${title}`);
+  }
 }
 
 for (const item of missing) {

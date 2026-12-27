@@ -85,11 +85,12 @@ if (require.main === module) {
       } catch { process.exit(0); }
       if (!vaultRoot) process.exit(0);
 
-      const slug = parsed.name.replace(/[^A-Za-z0-9-]/g, '-');
-      const prdPath = path.join(vaultRoot, '2. Areas', 'Product Manager', 'PRDs', slug + '.md');
-      if (!fs.existsSync(prdPath)) process.exit(0); // can't inspect → don't get in the way
+      const PRDP = require(path.join(__dirname, '..', 'scripts', 'lib', 'prd-paths.js'));
+      const prdDir = path.join(vaultRoot, '2. Areas', 'Product Manager', 'PRDs');
+      const prdPath = PRDP.resolvePrdHub(parsed.name, prdDir);
+      if (!prdPath || !fs.existsSync(prdPath)) process.exit(0); // can't inspect → don't get in the way
 
-      const { mvpPlaceholders, openQuestions } = findPrdGaps(fs.readFileSync(prdPath, 'utf8'));
+      const { mvpPlaceholders, openQuestions } = findPrdGaps(PRDP.prdFullText(prdPath, prdDir));
       if (mvpPlaceholders === 0 && openQuestions === 0) process.exit(0); // clean → no friction
 
       const bits = [];

@@ -156,6 +156,20 @@ incomplete or the criterion is out of scope.
 - `### Milestone: <name>` → bd label `milestone:<name>`
 - Lines without the `- [ ] **[Pn]**` shape are ignored
 
+## Planning order: nothing is built until the owner says so
+
+1. **Look for overlap.** Search the vault (QMD) and the project list for the same or a similar product. Say what overlaps and whether this extends it.
+2. **Research.** Look at how others solve it: competitors, videos, repos, official docs. Open every source you cite. When reading does not settle a question, try it in a throwaway folder, keep the answer and delete the code. Record each question, finding, decision and link under **Research**.
+   Then give the owner one **verdict**: build it, add it to something they already have, or drop it. Stop for their answer; dropping it ends here.
+   Then **interview** (below), a few questions at a time.
+3. **Write the PRD.** The first milestone under Acceptance Criteria is the **first feature**: the smallest piece the owner can open and try. Everything else goes in later milestones.
+   Fill **ICP Test** with the owner: one block per customer who will try the app (who, job, what they know, device, done when). Start from the recorded ICP if there is one; never invent one.
+4. **The look.** If it has screens, show two or three clickable mockups of the main one, desktop and phone, in the browser. Link the one the owner picks under **Look**. No screens: write "no screens".
+5. **Gap review by a second agent, before the owner reads it.** Dispatch a fresh `general-purpose` agent with only the PRD path and the owner's own words. It reports missing requirements, contradictions, untestable criteria, and accounts, keys or costs the PRD does not name. Fix what the PRD can answer, ask the owner the rest, then set `gap_review: YYYY-MM-DD`.
+6. **The owner approves.** `node {pluginRoot}/scripts/prd-approve.mjs "<Name>" --check` lists anything unfinished. Link the PRD, stop, and wait. When the owner says yes, run it without `--check`; Claude Code asks them to confirm. Never write `approved_at` or `approved_hash` by hand.
+
+Any later change to the PRD text voids the approval, and `prd-seed` refuses until it is approved again. After approval, pour the `project` recipe in the project's own folder (`/braynee:pour project`), then seed.
+
 ## The `new` interview — clarify BEFORE scaffolding
 
 `/braynee:prd new <Name>` must run a short structured interview **before any file is
@@ -169,7 +183,7 @@ re-ask it. Interview only the gaps. The flow is re-runnable: on a later pass, sk
 anything already filled in the PRD.
 
 **Lock the MVP gate (AskUserQuestion — discrete choices):**
-- **Auth** — Clerk · Supabase Auth · custom/JWT · none *(+ note SSO / org-team needs)*
+- **Auth** — Better Auth · Supabase Auth · none *(+ note SSO / org-team needs)*
 - **Monetization** — free-only · freemium · paid-only · usage-based *(+ free-tier limits & paywall trigger)*
 - **Stack / deploy target** — informs Architecture and the eventual `deploy_target`
 
@@ -195,10 +209,12 @@ anything already filled in the PRD.
 1. **Brainstorm in vault** → free-form notes in `1. Projects/<Name>.md`
 2. **Interview + draft** → run the `new` interview above, then `node prd-new.mjs <Name>` scaffolds and you fill MVP Definition + Acceptance Criteria from the answers (no placeholders left)
 3. **Audit** → `node prd-audit.mjs` confirms schema is clean
-4. **Seed** → `node prd-seed.mjs <Name>` creates bd issues, flips `seeded: true`
-5. **Enrich** → dispatch the `braynee:beads-enricher` agent (see below). Automatic after
+4. **Gap review + approval** → see "Planning order"; `prd-seed` refuses without it
+5. **Pour + seed** → `/braynee:pour project` in the repo, then `node prd-seed.mjs <Name>` creates bd issues under the recipe's steps, flips `seeded: true`
+6. **Enrich** → dispatch the `braynee:beads-enricher` agent (see below). Automatic after
    every real seed; skipped only after `--dry-run`.
-6. **Build** → in the project repo (`<projects-root>/<slug>/`), `bd ready` shows the enriched backlog
+7. **Check** → `node prd-coverage.mjs <Name>` must report every criterion has a written issue
+8. **Build** → the owner opens the recipe's start gate; `bd ready` then shows the first feature only
 
 ## Seed, then enrich (do not stop after the seed)
 

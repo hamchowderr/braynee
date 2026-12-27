@@ -28,6 +28,10 @@
 // command sets itself (--set-metadata k=v, --metadata '{...}') count. A
 // `bd create` without them gets a non-blocking reminder, not a block.
 //
+// Human gates: `bd update <id> --claim` succeeds on an issue that is waiting for
+// the owner's approval (bd 1.4.2), so a claim held by an open human gate, on the
+// issue, a parent or a blocker, is refused here (scripts/lib/human-gates.js).
+//
 // Fails OPEN: if bd is missing, errors, times out, prints something that is not
 // JSON, or does not know the id, the claim goes through. This gate exists to stop
 // a plan-less claim, never to stand between the user and a broken bd.
@@ -47,6 +51,7 @@ const { splitSegments, tokenize, baseCmd, stripHeredocBodies } = require(path.jo
 const { toNativePath } = require(path.join(__dirname, 'lib', 'git-command.js'));
 const { runBdSafe } = require(path.join(__dirname, 'lib', 'bd-safe.js'));
 const { makeBudget } = require(path.join(__dirname, 'lib', 'time-budget.js'));
+const { openHumanGatesFor, gatedStep } = require(path.join(__dirname, '..', 'scripts', 'lib', 'human-gates.js'));
 const { SEEDED_ACCEPTANCE_PREFIX } = require(path.join(__dirname, '..', 'scripts', 'lib', 'prd-seed-core.js'));
 
 const HOOK = 'beads-claim-gate';
@@ -323,6 +328,13 @@ function blockMessage(findings) {
   return lines.join('\n');
 }
 
+// Pure: an issue held by a human gate. The fix is the owner's, not the agent's.
+function waitingMessage(waiting) {
+  return ['BLOCKED by braynee claim gate: this work waits for the owner to say start.', '',
+    ...waiting.map((w) => `${w.id} is held by the approval on "${w.step}"`), '',
+    'Tell the owner what is ready and stop. Do not look for another way to start it.'].join('\n');
+}
+
 // ── I/O ──────────────────────────────────────────────────────────────────────
 
 // One bd lint call per claim; the budget is shared so several claims in one
@@ -365,6 +377,7 @@ async function main() {
 
     const budget = makeBudget(BUDGET_MS);
     const findings = [];
+    const waiting = [];
     for (const c of claims) {
       const cwd = c.dir || p.cwd;
       let ids = c.ids;
@@ -374,6 +387,12 @@ async function main() {
         ids = [id];
       }
       if (!ids.every((id) => ID_RE.test(id))) continue;
+      const all = bdJson('bd list --all --include-gates -n 0 --json', cwd, budget);
+      if (Array.isArray(all)) {
+        for (const id of ids) {
+          for (const g of openHumanGatesFor(id, all)) waiting.push({ id, step: (gatedStep(g.id, all) || {}).title || g.id });
+        }
+      }
       const lint = lintIds(ids, cwd, budget);
       if (lint) findings.push(...blockingFindings(lint, c.supplies || {}));
       const shown = bdJson(`bd show ${ids.join(' ')} --json`, cwd, budget);
@@ -383,6 +402,12 @@ async function main() {
         findings.push(...metadataFindings(list, c.supplies || {}));
       }
       // Either call failing (bd errored / timed out) simply contributes nothing: fail open.
+    }
+
+    if (waiting.length) {
+      log.warn(HOOK, `blocked claim of ${waiting.map((w) => w.id).join(', ')} (waiting for the owner)`);
+      payload.block(waitingMessage(waiting));
+      return;
     }
 
     const merged = mergeFindings(findings);
@@ -398,4 +423,4 @@ async function main() {
 if (require.main === module) main();
 
 module.exports = { parseClaims, blockingFindings, seededStubFindings, metadataFindings, createMissingMetadata,
-  suppliedMetadata, mergeFindings, blockMessage, ID_RE, REQUIRED_METADATA };
+  suppliedMetadata, mergeFindings, blockMessage, waitingMessage, ID_RE, REQUIRED_METADATA };
