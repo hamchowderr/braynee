@@ -1,0 +1,101 @@
+# check-in — bring a repo's issues back in line with its code. A wisp: the run
+# itself is not kept; what it finds goes on the real issues before it is burned.
+# Start with:  bd mol wisp check-in --var project=<name>
+
+formula     = "check-in"
+description = """
+Compare every open or claimed issue with the real code, close the ones that are
+proven done, write down what is left on the rest, and list leftovers. Use
+`bd mol wisp`, not `bd mol pour`.
+"""
+version = 1
+type    = "workflow"
+phase   = "vapor"
+
+[vars.project]
+description = "Project name"
+required    = true
+
+[[steps]]
+id    = "check"
+title = "Check each issue against the code: {{project}}"
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+description = """
+Run `bd dolt pull` first. Take a fresh copy of the main branch and the list of
+merged PRs. Split large lists between read-only agents.
+
+Take each acceptance criterion in turn and name the file or test that meets it.
+A merged PR that names an issue is a lead, not proof. With no written criteria,
+use what the description asks. Give each issue one result: done, needs a person
+or a live system, partly done, not done, no longer needed, or can't tell.
+
+## Acceptance Criteria
+- Every open or claimed issue has one result with its evidence.
+- Nothing is called done with an unmet criterion.
+"""
+
+[[steps]]
+id    = "update"
+title = "Close what is proven and note the rest: {{project}}"
+needs = ["check"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+description = """
+Check the evidence for each "done" again: the PR is merged, the file and test
+exist, and main's tests pass. Close those with the PR and file as the reason.
+Close normally: a refusal over a blocker is information, so write it down
+instead of forcing it.
+
+Add a dated note of what is left to every other issue. Release a claim only
+when no branch, PR or running session is behind it, and never one in a person's
+name. An epic closes on its own criteria, not because its children closed.
+Search before filing a new problem; it often belongs to an existing issue.
+
+## Acceptance Criteria
+- Every closed issue's reason names the PR or file that proves it.
+- Every other checked issue has a note of what is left.
+- No blocker was overridden, and `bd dolt push` succeeded.
+"""
+
+[[steps]]
+id    = "leftovers"
+title = "List open PRs, branches and folders: {{project}}"
+needs = ["check"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "sonnet", execution_reasoning_effort = "medium", execution_mode = "review" }
+description = """
+List open PRs, branches and worktrees. For each branch or worktree say whether
+all its commits are on main and what is unsaved in it. Delete nothing until the
+owner agrees to the named list, then check each one again just before it goes.
+
+## Acceptance Criteria
+- Each leftover is marked safe to delete or still holding work.
+- Nothing was deleted without the owner's yes.
+"""
+
+[[steps]]
+id    = "links"
+title = "Link what has to come first: {{project}}"
+needs = ["update"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "medium", execution_mode = "review" }
+description = """
+Where the check showed one issue cannot start before another, add it with
+`bd dep add <issue> <comes-first>`. Add only links the code or the issues make
+clear. Then run `bd dep cycles`.
+
+## Acceptance Criteria
+- `bd ready` lists only work that can start now.
+- `bd dep cycles` finds none.
+"""
+
+[[steps]]
+id    = "summary"
+title = "Tell the owner where things stand: {{project}}"
+needs = ["links", "leftovers"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "medium", execution_mode = "review" }
+description = """
+In plain words: how many closed, what needs the owner, real problems found,
+what to do next, and which leftovers can go. Then `bd mol burn` this run.
+
+## Acceptance Criteria
+- The owner has the summary with one recommended next step.
+- The run is burned and its findings are on the real issues.
+"""

@@ -1,114 +1,117 @@
-# braynee-release — ship a new braynee plugin version, no-PR workflow.
-# Pour with:  bd mol pour braynee-release --var version=2.1.6
-#
-# Per CLAUDE.md ("No PRs. No pushes. Test in a directory."): braynee is a
-# locally-installed CC plugin; verification happens in a --plugin-dir sandbox,
-# and the new version is deployed by copying source into the live cache dir.
-# No PR, no GitHub push unless the user explicitly asks for one.
+# braynee-release — release a new braynee version. Lives only in this repo.
+# Pour with:  bd mol pour braynee-release --var version=2.3.0
+
 formula     = "braynee-release"
 description = """
-Ship a new braynee version. Verify in --plugin-dir sandbox, then deploy by
-copying source into the live cache dir, then bump version in plugin.json AND
-marketplace.json. No PR. No push. Restart Claude Code to pick up hooks.json.
+Release a new braynee version: check what goes in, test it, push to main, wait
+for GitHub's tests, publish the tag, then update this computer and compare
+every file.
 """
-version = 1
+version = 2
 type    = "workflow"
 
 [vars.version]
-description = "New semver version (e.g. 2.1.6)"
+description = "New version, X.Y.Z"
 required    = true
 pattern     = "^\\d+\\.\\d+\\.\\d+$"
 
-# -----------------------------------------------------------------------------
-
 [[steps]]
-id    = "selftest"
-title = "Self-test braynee (expect 0 failed) for {{version}}"
+id    = "contents"
+title = "Check what goes into braynee {{version}}"
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
 description = """
-Run the headless layer-1 assertions:
-
-  node bin/braynee-self-test
-
-Must end with "N passed, 0 failed". Catches JS/regex regressions across
-hooks. Does NOT exercise the CC↔hooks.json boundary — that's the sandbox
-step below.
+Work in a clean clone or worktree, so open work in the main folder stays out.
+List the commits since the last `braynee--v*` tag and what each one changes for
+a user. Look for names of clients, private products and personal paths in them:
+this repo is public. Pick the number: a new feature or recipe is a minor
+version, a fix is a patch.
 
 ## Acceptance Criteria
-- `node bin/braynee-self-test` ends with "N passed, 0 failed".
-- Any failure is fixed in source, not skipped or suppressed.
+- Every change since the last tag is listed in plain words.
+- No open work from another folder and no private name is included.
+- {{version}} is higher than the last tag and fits the changes.
 """
 
-# -----------------------------------------------------------------------------
-
 [[steps]]
-id    = "sandbox"
-title = "Verify {{version}} in --plugin-dir sandbox"
-needs = ["selftest"]
+id    = "test"
+title = "Test braynee {{version}} on this computer"
+needs = ["contents"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
 description = """
-Layer-2 live test:
-
-  node scripts/hook-sandbox.mjs
-
-Prints a `claude --plugin-dir <source> --debug-file <jsonl>` command. Run
-it, exercise whatever changed (bd commands for beads hooks, git commands
-for git hooks, etc.), then verify:
-- hook fired: grep `~/.claude/braynee-hooks.log` at your timestamps;
-- model saw it: read the --debug-file JSONL for `additionalContext` in
-  the relevant tool result.
-
-This is the boundary check that headless tests can't do — exercise it.
-
-## Design
-Headless tests cannot see the hooks.json boundary, so this runs the real
-plugin through `--plugin-dir` and reads both logs for the changed hooks.
+Run `node bin/braynee-self-test`. For each changed hook, also run it in a real
+session: `node scripts/hook-sandbox.mjs` prints the command. For each changed
+recipe, pour it in a throwaway repo and run `bd lint`.
 
 ## Acceptance Criteria
-- Each hook changed in this release fires in the sandbox run (its line is
-  in the braynee hook log at the run's timestamps).
-- Where a hook injects context, the `--debug-file` JSONL shows the
-  `additionalContext` in the matching tool result.
-- A hook that does not fire is fixed before this closes.
+- The self-test ends with 0 failed, with nothing skipped to get there.
+- Each changed hook ran in a real session, and its message reached Claude.
+- Each changed recipe pours with no lint warning and no unfilled variable.
 """
 
-# -----------------------------------------------------------------------------
-
 [[steps]]
-id    = "deploy-cache"
-title = "Deploy to live cache as {{version}}"
-needs = ["sandbox"]
+id    = "push"
+title = "Set version {{version}} and push to main"
+needs = ["test"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "sonnet", execution_reasoning_effort = "medium", execution_mode = "review" }
 description = """
-Copy changed source into the running cache dir:
-
-  ~/.claude/plugins/cache/braynee/braynee/{{version}}/
-
-If hooks.json changed, restart Claude Code to pick it up. Other changes
-take effect on next session start.
-
-This IS the release for braynee — no PR, no GitHub push needed. The marketplace
-+ plugin.json bumps below are bookkeeping so the version number matches.
+Set {{version}} in `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`
+and `.codex-plugin/plugin.json`. Commit as `chore(release): {{version}}` and push
+to main. Then run `bd gate discover` so the next step's gate finds the test run.
 
 ## Acceptance Criteria
-- The live cache dir for {{version}} holds the changed source files.
-- Claude Code was restarted if hooks.json changed.
-- A fresh session loads the plugin without hook errors.
+- All three files say {{version}}.
+- origin/main is the release commit.
 """
 
-# -----------------------------------------------------------------------------
-
 [[steps]]
-id    = "bump"
-title = "Bump version to {{version}} in plugin.json AND marketplace.json"
-needs = ["deploy-cache"]
+id    = "publish"
+title = "Publish braynee {{version}}"
+needs = ["push"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "medium", execution_mode = "review" }
 description = """
-Edit BOTH .claude-plugin/plugin.json and .claude-plugin/marketplace.json to
-{{version}}. They MUST match — bumping only one makes `claude plugin install`
-a silent no-op for anyone else who installs braynee.
-
-Commit ONLY if the user explicitly asks for it. The cache deploy above is
-the actual release; the version bump is just so future installs match.
+Opens when GitHub's tests pass on Linux, Windows and Mac. A job cancelled for
+lack of a free runner has not passed: `gh run rerun <run> --failed` runs it
+again. Check that the passing run is for the commit being tagged. Then run
+`claude plugin tag .` and push only that tag; the push publishes the release.
+If the release run fails, delete the tag, fix the cause and tag again.
 
 ## Acceptance Criteria
-- `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` both
-  read {{version}}.
-- No commit or push is made unless the user asked for one.
+- Every job in the test run passed for the tagged commit.
+- The GitHub release for {{version}} exists and has `braynee.zip`.
+"""
+
+[steps.gate]
+type     = "gh:run"
+await_id = "test.yml"
+timeout  = "2h"
+
+[[steps]]
+id    = "update"
+title = "Update this computer to braynee {{version}}"
+needs = ["publish"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "sonnet", execution_reasoning_effort = "medium", execution_mode = "review" }
+description = """
+Run `claude plugin marketplace update braynee`, then
+`claude plugin update braynee@braynee`. Compare every tracked file with the
+installed copy, and run the changed hooks from it. Copy the shipped recipes
+with `skills/setup/scripts/provision-formulas.py`.
+
+## Acceptance Criteria
+- The installed version is {{version}} and every tracked file matches.
+- The changed hooks run from the installed copy without an error.
+- `~/.beads/formulas` matches the shipped recipes.
+"""
+
+[[steps]]
+id    = "tell"
+title = "Tell the owner braynee {{version}} is out"
+needs = ["update"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "sonnet", execution_reasoning_effort = "low", execution_mode = "review" }
+description = """
+Say in plain words what changed, and ask for one restart of Claude Code. Close
+the issues this version finished, with the release link.
+
+## Acceptance Criteria
+- The owner has the list of changes and the restart request.
+- Every issue finished by {{version}} is closed with the release link.
 """

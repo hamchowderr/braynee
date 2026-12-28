@@ -3,11 +3,11 @@ name: pour
 description: >
   Pour a beads workflow formula — turn a recipe into a linked, gated
   molecule of beads issues with one command. Walks the user through
-  picking a formula (project, engagement, autonomous-ship, braynee-release) and supplying
+  picking a formula (project, engagement, autonomous-ship, check-in) and supplying
   its vars, then runs `bd mol pour`. Use when the user says "pour",
-  "start a project", "new client engagement", "ship a release",
+  "start a project", "new client engagement", "check in on the issues",
   "kick off X", "spin up a workflow", or "/braynee:pour".
-argument-hint: "[project | engagement | autonomous-ship | braynee-release] (or no args to pick from a menu)"
+argument-hint: "[project | engagement | autonomous-ship | check-in] (or no args to pick from a menu)"
 allowed-tools: Bash(bd:*)
 ---
 
@@ -32,7 +32,7 @@ can be added or removed.
 | **engagement** | Paid client work that needs the client's agreement, accounts and sign-off. 9 steps: read everything they sent → discovery call → their accounts → scope → build → check against their words → their feedback → check it live → hand over. The owner opens four gates: the call was held, the scope was agreed in writing, feedback came in, and it is signed off and live. |
 | **autonomous-ship** | One piece of work of any size that an agent takes from start to PR without checking in. 6 steps: scope → checks exist → build → PR with a preview → checks pass → check it live. It stops at the PR; the owner merges and puts it live. |
 | **icp-test** | Repeat the customer test on a preview. Temporary: run it with `bd mol wisp`, never pour. |
-| **braynee-release** | Shipping a new braynee plugin version. 4 steps: selftest → sandbox → deploy-cache → bump. No PR. |
+| **check-in** | The issue list has fallen behind the code. 5 steps: check every open or claimed issue against the code → close what is proven done and note what is left → list open PRs, branches and folders → link what comes first → tell the owner. Temporary: run it with `bd mol wisp`, never pour. |
 
 ## Workflow
 
@@ -56,7 +56,7 @@ quick reference, the formula files are authoritative):
 | engagement | `client`, `deliverable` | `reference`, `request` |
 | autonomous-ship | `name`, `repo`, `branch`, `deploy_target` | `ci_workflow`, `gate_cmd`, `secret_source` |
 | icp-test | `prd`, `preview` | — |
-| braynee-release | `version` (semver `X.Y.Z`) | — |
+| check-in | `project` | — |
 
 ### 3. Dry-run first
 ALWAYS dry-run before pouring for real:
