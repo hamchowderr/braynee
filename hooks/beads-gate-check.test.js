@@ -1,52 +1,92 @@
 #!/usr/bin/env node
 'use strict';
 
-// beads-gate-check.test.js — unit tests for the pure helpers behind the Stop-hook
-// gate auto-advance (cp-8d9). These drive the "is there work to do / did a gate
-// resolve" decision; a regression would either poll GitHub every turn for nothing
-// or miss a resolved gate (so a merged PR never unblocks `ship`).
+// beads-gate-check.test.js — what the hook tells Claude about gates (cp-8d9). The
+// sample lines are real `bd gate check` output (bd 1.4.2). The last tests run the
+// hook itself against a stand-in `bd`, because every helper can pass while the
+// message still never reaches Claude.
 
 const assert = require('assert');
-const { countOpenGates, hasOpenGates, gatesResolved } = require('./beads-gate-check.js');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync, execFileSync } = require('child_process');
+const { parseCheck, waitingOnOwner, onlyNew, message, keyOf } = require('./beads-gate-check.js');
 
 const tests = [];
 function test(name, fn) { tests.push({ name, fn }); }
 
-const LIST_2 = `Open gates (2):
-  cp-x  ci-green  type:gh:run  await_id:123  timeout:2h
-  cp-y  ship      type:gh:pr   await_id:45   timeout:24h`;
-const LIST_1 = `Open gates (1):
-  cp-y  ship      type:gh:pr   await_id:45   timeout:24h`;
+const CHECK = `○ ga-gvg: pending - no PR number specified
+⚠ ga-kuf: ESCALATE - PR 'Fix scope' was closed without merging
+✓ ga-642: resolved - PR 'Add docs' was merged
+✓ ga-mol-x.1: resolved - timer expired 9s ago
 
-// ── countOpenGates ───────────────────────────────────────────────────────────
-test('countOpenGates counts one per gate line (timeout marker)', () => {
-  assert.strictEqual(countOpenGates(LIST_2), 2);
-  assert.strictEqual(countOpenGates(LIST_1), 1);
+Checked 4 gates: 2 resolved, 1 escalated, 0 errors`;
+
+test('parseCheck names what opened and what failed, and skips pending', () => {
+  const r = parseCheck(CHECK);
+  assert.deepStrictEqual(r.opened.map(e => e.id), ['ga-642', 'ga-mol-x.1']);
+  assert.deepStrictEqual(r.failed, [{ id: 'ga-kuf', reason: "PR 'Fix scope' was closed without merging" }]);
 });
-test('countOpenGates is 0 for empty / null', () => {
-  assert.strictEqual(countOpenGates(''), 0);
-  assert.strictEqual(countOpenGates(null), 0);
+test('parseCheck is empty for no output', () => {
+  assert.deepStrictEqual(parseCheck(null), { opened: [], failed: [] });
+});
+test('waitingOnOwner needs a human gate to be the only blocker', () => {
+  const gates = [{ id: 'g1', await_type: 'human' }, { id: 'g2', await_type: 'gh:pr' }];
+  const blocked = [
+    { id: 'a', title: 'Ship', blocked_by: ['g1'] },
+    { id: 'b', title: 'Later', blocked_by: ['g1', 'a'] },
+    { id: 'c', title: 'After PR', blocked_by: ['g2'] },
+  ];
+  assert.deepStrictEqual(waitingOnOwner(gates, blocked), [{ id: 'g1', reason: 'Ship [a]' }]);
+});
+test('onlyNew drops what was already said, and keeps a gate that fails after waiting', () => {
+  const e = { id: 'g', reason: 'r' };
+  assert.deepStrictEqual(onlyNew({ failed: [e] }, [keyOf('failed', e)]).failed, []);
+  assert.deepStrictEqual(onlyNew({ failed: [e] }, [keyOf('waiting', e)]).failed, [e]);
+});
+test('message is empty when there is nothing to say', () => {
+  assert.strictEqual(message({ opened: [], failed: [], waiting: [] }), '');
 });
 
-// ── hasOpenGates ─────────────────────────────────────────────────────────────
-test('hasOpenGates true for a real gate list', () => {
-  assert.ok(hasOpenGates(LIST_2));
-});
-test('hasOpenGates false for the no-open-gates sentinel, empty, or non-gate output', () => {
-  assert.ok(!hasOpenGates('No open gates'));
-  assert.ok(!hasOpenGates('no open gates found'));
-  assert.ok(!hasOpenGates(''));
-  assert.ok(!hasOpenGates(null));
-  assert.ok(!hasOpenGates('warning: something unrelated'));
-});
+// ── the hook itself, with a stand-in bd ──────────────────────────────────────
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-check-'));
+const repo = path.join(dir, 'repo'), bin = path.join(dir, 'bin'), home = path.join(dir, 'home');
+for (const d of [path.join(repo, '.beads'), bin, home]) fs.mkdirSync(d, { recursive: true });
+fs.writeFileSync(path.join(repo, 'package.json'), '{}');
+fs.writeFileSync(path.join(repo, '.beads', 'metadata.json'), '{}');
+execFileSync('git', ['init', '-q'], { cwd: repo });
+fs.writeFileSync(path.join(bin, 'bd.js'), `const a = process.argv.slice(2).join(' ');
+if (a === 'gate list --json') console.log(JSON.stringify([{ id: 'ga-kuf', await_type: 'gh:pr', await_id: '1' }, { id: 'ga-h', await_type: 'human' }]));
+else if (a === 'gate check') console.log(${JSON.stringify(CHECK)});
+else if (a === 'blocked --json') console.log(JSON.stringify([{ id: 'ga-1', title: 'Go live', blocked_by: ['ga-h'] }]));`);
+fs.writeFileSync(path.join(bin, 'bd.cmd'), '@node "%~dp0bd.js" %*\r\n');
+fs.writeFileSync(path.join(bin, 'bd'), '#!/bin/sh\nexec node "$(dirname "$0")/bd.js" "$@"\n', { mode: 0o755 });
 
-// ── gatesResolved ────────────────────────────────────────────────────────────
-test('gatesResolved reports how many gates closed between snapshots', () => {
-  assert.strictEqual(gatesResolved(LIST_2, LIST_1), 1); // one gate resolved
-  assert.strictEqual(gatesResolved(LIST_2, LIST_2), 0); // nothing changed
+function fire(event, session) {
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: repo };
+  const key = Object.keys(env).find(k => k.toLowerCase() === 'path') || 'PATH';
+  env[key] = bin + path.delimiter + env[key];
+  delete env.MASTRA_HOOK_EVENT;
+  const r = spawnSync(process.execPath, [path.join(__dirname, 'beads-gate-check.js')], {
+    input: JSON.stringify({ hook_event_name: event, session_id: session, cwd: repo }), encoding: 'utf8', env, cwd: repo,
+  });
+  assert.strictEqual(r.status, 0, r.stderr);
+  return r.stdout;
+}
+test('Stop reports all three in the form Claude Code delivers', () => {
+  const out = JSON.parse(fire('Stop', 's1')).hookSpecificOutput;
+  assert.strictEqual(out.hookEventName, 'Stop');
+  for (const part of ['closed without merging', 'Go live [ga-1]', 'ga-642']) assert.ok(out.additionalContext.includes(part), part);
 });
-test('gatesResolved clamps to 0 (never negative if a gate was added)', () => {
-  assert.strictEqual(gatesResolved(LIST_1, LIST_2), 0);
+test('Stop says it once per session, so a stuck gate cannot loop', () => {
+  assert.strictEqual(fire('Stop', 's1'), '');
+  assert.notStrictEqual(fire('Stop', 's2'), '');
+});
+test('SessionStart reports again, and the next Stop stays quiet', () => {
+  assert.ok(JSON.parse(fire('SessionStart', 's3')).hookSpecificOutput.additionalContext.includes('Go live'));
+  assert.ok(fire('SessionStart', 's3').includes('Go live'));
+  assert.strictEqual(fire('Stop', 's3'), '');
 });
 
 // ── runner ───────────────────────────────────────────────────────────────────
@@ -55,5 +95,6 @@ for (const { name, fn } of tests) {
   try { fn(); passed++; }
   catch (err) { console.error(`FAIL: ${name}\n  ${err.message}`); failed++; }
 }
+fs.rmSync(dir, { recursive: true, force: true });
 console.log(`beads-gate-check: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

@@ -131,6 +131,15 @@
         "hooks": [
           {
             "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/beads-gate-check.js\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
             "command": "node \"${PLUGIN_ROOT}/hooks/check-git-init.js\"",
             "timeout": 20
           }
