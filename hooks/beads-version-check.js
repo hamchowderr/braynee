@@ -3,10 +3,12 @@
 // what changed, so the agent can adapt its workflow. Adopts the pattern from
 // gastownhall/beads examples/startup-hooks/bd-version-check.sh, but in-plugin.
 //
-// State: the last bd version braynee announced is tracked in
-// .beads/metadata.json under the braynee-owned key `braynee_seen_bd_version`.
-// We deliberately do NOT reuse bd's own `last_bd_version` field — that one is
-// bd's to manage, and racing it would make detection unreliable.
+// State: the last bd version braynee announced is kept in the repo's git folder
+// (`braynee.json`, shared by all its worktrees), or in .beads/ without git. It
+// is never written to .beads/metadata.json: git tracks that file, so every
+// worktree looked edited and `bd worktree remove` refused to delete it. A mark
+// an earlier version left there is read once, and taken back out when it is the
+// file's only change.
 //
 // Behaviour (always exit 0, never blocks):
 //   - not a code context / no project .beads / bd not on PATH / no metadata.json
@@ -23,7 +25,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execSync } = require('child_process');
+const { execSync, execFileSync } = require('child_process');
+const { isDeepStrictEqual } = require('util');
 const log = require(path.join(__dirname, 'lib', 'hook-logger.js'));
 const { findCodeRoot, findBeadsRoot, sessionDir } = require(path.join(__dirname, 'lib', 'is-code-context.js'));
 
@@ -79,12 +82,37 @@ function readMeta(metaPath) {
   try { return JSON.parse(fs.readFileSync(metaPath, 'utf8')); } catch { return null; }
 }
 
-// Preserve every existing field; only set the braynee-owned seen-version key.
-function writeSeen(metaPath, json, version) {
+function git(args, cwd) {
   try {
-    fs.writeFileSync(metaPath, JSON.stringify({ ...json, [SEEN_KEY]: version }, null, 2) + '\n', 'utf8');
+    return execFileSync('git', args, { cwd, encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+  } catch { return null; }
+}
+
+function statePathFor(beadsRoot) {
+  const dir = (git(['rev-parse', '--path-format=absolute', '--git-common-dir'], beadsRoot) || '').trim();
+  return dir ? path.join(dir, 'braynee.json') : path.join(beadsRoot, '.beads', 'braynee.json');
+}
+
+function writeSeen(statePath, version) {
+  try {
+    fs.writeFileSync(statePath, JSON.stringify({ ...(readMeta(statePath) || {}), [SEEN_KEY]: version }, null, 2) + '\n', 'utf8');
     return true;
   } catch { return false; }
+}
+
+// Is the old mark the only difference between metadata.json and git's copy?
+function onlyMarkDiffers(current, tracked) {
+  if (!current || !tracked || !(SEEN_KEY in current) || SEEN_KEY in tracked) return false;
+  const { [SEEN_KEY]: _mark, ...rest } = current;
+  return isDeepStrictEqual(rest, tracked);
+}
+
+function removeOldMark(beadsRoot, json) {
+  if (!(SEEN_KEY in json)) return false;
+  let tracked = null;
+  try { tracked = JSON.parse(git(['show', ':./.beads/metadata.json'], beadsRoot) || 'null'); } catch { return false; }
+  if (!onlyMarkDiffers(json, tracked)) return false;
+  return git(['checkout', '--', '.beads/metadata.json'], beadsRoot) !== null;
 }
 
 function main(data) {
@@ -101,8 +129,11 @@ function main(data) {
   const json = readMeta(metaPath);
   if (!json) return process.exit(0);      // no metadata.json → check-beads-init owns setup
 
-  const decision = decideVersionChange(current, json[SEEN_KEY]);
-  if (decision.seed) writeSeen(metaPath, json, decision.next);
+  const statePath = statePathFor(beadsRoot);
+  const seen = (readMeta(statePath) || {})[SEEN_KEY] || json[SEEN_KEY];
+  const decision = decideVersionChange(current, seen);
+  // Only drop the old mark once the version is safely recorded elsewhere.
+  if (writeSeen(statePath, current)) removeOldMark(beadsRoot, json);
   if (!decision.emit) return process.exit(0); // first-run seed or unchanged → silent
 
   log.info(HOOK, `bd changed ${decision.from} → ${decision.to}`);
@@ -129,5 +160,5 @@ if (require.main === module) {
   });
 } else {
   // Required by the self-test: expose the pure decision without running main.
-  module.exports = { decideVersionChange };
+  module.exports = { decideVersionChange, onlyMarkDiffers, statePathFor, writeSeen, removeOldMark, SEEN_KEY };
 }
