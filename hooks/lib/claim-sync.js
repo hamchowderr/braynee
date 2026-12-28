@@ -29,7 +29,8 @@ const TOKEN_KEY = 'claim_token';
 // budget per run, spent down by every bd call. Measured against DoltHub
 // (2026-12-27, bd 1.4.2): pull 2-3 s, push 2.5 s, show 0.7 s.
 const BUDGET_MS = 13_000;
-// What the gate saw is only evidence about a claim made right after it.
+// What the gate saw is only evidence about a claim made right after it. The time
+// the claiming command itself took is added, since it may go on to run a build.
 const FRESH_MS = 5 * 60_000;
 
 // The leading letter matters: bd stores an all-digit metadata value as a number,
@@ -117,11 +118,11 @@ function saveNote(tokens, note) {
   try { fs.writeFileSync(noteFile(tokens), JSON.stringify({ ...note, at: Date.now() })); return true; } catch { return false; }
 }
 
-function takeNote(tokens) {
+function takeNote(tokens, commandMs = 0) {
   try {
     const n = JSON.parse(fs.readFileSync(noteFile(tokens), 'utf8'));
     fs.unlinkSync(noteFile(tokens));
-    return Date.now() - n.at < FRESH_MS ? n : {};
+    return Date.now() - n.at < FRESH_MS + (Number(commandMs) || 0) ? n : {};
   } catch { return {}; }
 }
 

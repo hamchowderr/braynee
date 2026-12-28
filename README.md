@@ -57,7 +57,7 @@ Braynee detects your calendar platform and wires it into daily notes:
 `scan-projects.py` scans every common projects-root folder name (`code`, `projects`, `dev`, `Developer`, `repos`, `src`, `workspace`, `work`, `Sites`, `source`, plus Windows-specific paths like `source/repos`, `Documents/GitHub`), finds git repos, detects the stack (Next.js, Convex, FastAPI, etc.), and writes a project map. The wizard surfaces these to Claude so it knows what you're building without you having to explain it.
 
 ### Claude Code hooks
-Braynee declares its hooks in the plugin's `hooks/hooks.json` — they run automatically when the plugin is active, with nothing written into `~/.claude/settings.json`. **37 hooks across 15 Claude Code events** keep the vault, sessions, beads, and tasks in sync:
+Braynee declares its hooks in the plugin's `hooks/hooks.json` — they run automatically when the plugin is active, with nothing written into `~/.claude/settings.json`. **37 hooks across 17 Claude Code events** keep the vault, sessions, beads, and tasks in sync:
 
 | Event | Hooks | What they do |
 |-------|-------|-------------|
@@ -65,6 +65,7 @@ Braynee declares its hooks in the plugin's `hooks/hooks.json` — they run autom
 | **UserPromptSubmit** | `memory-reminder.js`, `beads-nudge.js` | Remind Claude to search vault memory before guessing and to keep the beads workflow current |
 | **PreToolUse** | `check-no-main-push.js`, `branch-name-check.js` | Protect `main`/`master`: block pushing to it, committing on it, or `--orphan`-ing onto it (opt out with `BRAYNEE_ALLOW_MAIN_COMMITS=1`), and enforce branch naming |
 | **PostToolUse** | `memory-index-sync.js`, `plan-capture.js`, `session-note-nudge.js`, `statusline-state.js`, `commit-cadence-nudge.js`, `beads-claim-sync.js`, `beads-claim-to-branch.js`, `beads-status-sync.js`, `beads-todo-reminder.js`, `beads-dashboard-refresh.js` | Keep `MEMORY.md` indexed, capture approved plans, nudge session-note updates and commit cadence, publish a claim so two threads never work on the same issue, branch on `bd … --claim`, and mirror beads ⇄ Claude todos |
+| **PostToolUseFailure** | `beads-claim-sync.js` | Publish a claim that stands even though a later part of the same command failed |
 | **PreCompact** | `pre-compact-snapshot.js` | Snapshot context before a compaction |
 | **PostCompact** | `post-compact.js` | Restore and re-inject context after a compaction |
 | **Stop** | `session-auto-close.js`, `session-export-qmd.js`, `session-stop-check.js`, `beads-stop-check.js`, `stop-task-verify.js` | Close the session, export the transcript and refresh the QMD index, and run the session-close and task checklists; after a push or a new PR, remind the thread once to close its issue or note what is left |

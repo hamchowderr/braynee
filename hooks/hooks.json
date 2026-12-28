@@ -533,6 +533,19 @@
         ]
       }
     ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/beads-claim-sync.js"],
+            "timeout": 15
+          }
+        ]
+      }
+    ],
     "ConfigChange": [
       {
         "matcher": "user_settings|project_settings|skills",

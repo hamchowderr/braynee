@@ -1283,7 +1283,7 @@ function assertPolicy(label, cond) {
   assertPolicy('hooks.json has hook entries to check', entries.length > 0);
 
   // Acceptance criterion: the three per-turn events must all declare a timeout.
-  const PER_TURN = new Set(['UserPromptSubmit', 'PreToolUse', 'PostToolUse']);
+  const PER_TURN = new Set(['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure']);
   const perTurn = entries.filter(e => PER_TURN.has(e.event));
   const perTurnMissing = perTurn.filter(e => typeof e.hook.timeout !== 'number');
   assertPolicy(`every UserPromptSubmit/PreToolUse/PostToolUse hook declares a timeout (${perTurn.length} entries)${perTurnMissing.length ? ' — missing: ' + perTurnMissing.map(e => `${e.event}/${e.script}`).join(', ') : ''}`,
