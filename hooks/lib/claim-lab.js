@@ -15,7 +15,8 @@ function haveBd() {
   try { execSync('bd version', { stdio: 'ignore', timeout: 10000, windowsHide: true }); return true; } catch { return false; }
 }
 
-function makeLab(titles) {
+// remote: false gives one copy with nowhere to publish, which is quicker.
+function makeLab(titles, { remote = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'claim-lab-'));
   const a = path.join(root, 'a'); const b = path.join(root, 'b'); const rem = path.join(root, 'rem');
   fs.mkdirSync(a); fs.mkdirSync(rem);
@@ -27,8 +28,10 @@ function makeLab(titles) {
   sh('git init -q -b main && git config user.email t@t && git config user.name t', a);
   sh('bd init -p lab --non-interactive --skip-agents --skip-hooks', a);
   const ids = titles.map((t) => JSON.parse(sh(`bd --sandbox create ${t} --type task --acceptance ok --metadata "${META.replace(/"/g, '\\"')}" --json`, a)).id);
-  sh(`bd dolt remote add origin "file://${rem.replace(/\\/g, '/')}"`, a); sh('bd dolt push', a);
-  fs.cpSync(a, b, { recursive: true });
+  if (remote) {
+    sh(`bd dolt remote add origin "file://${rem.replace(/\\/g, '/')}"`, a); sh('bd dolt push', a);
+    fs.cpSync(a, b, { recursive: true });
+  }
   return {
     a, b, rem, ids, sh,
     pre: (cwd, s, id) => hook('beads-claim-gate.js', cwd, s, `bd update ${id} --claim`),

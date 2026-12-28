@@ -1,72 +1,52 @@
 // beads-stop-check.js
-// Hook: Stop — surfaces in_progress and stale beads issues before session ends.
-// Never hard-blocks. Outputs text that Claude sees and can act on.
-// Gates on the SESSION's working dir (anchored at SessionStart via
-// lib/is-code-context.js), detected structurally — so a pure vault session
-// never dumps global beads state just because a subprocess cd'd into ~/code.
+// Hook: Stop — when this thread has pushed work or opened a pull request and
+// still holds the issue it claimed, tell it once so the issue is closed or left
+// with a note. How that is detected: hooks/lib/landing.js.
+//
+// Claude does not see a Stop hook's plain stdout, only additionalContext (checked
+// on Claude Code 2.1.358). That continues the turn, so it is sent once per claim,
+// and never while a Stop hook is already continuing the turn.
+// Escape hatch: BRAYNEE_LANDING_CHECK=off.
+
+'use strict';
 
 const path = require('path');
-const { findCodeRoot, findBeadsRoot, sessionDir } = require(path.join(__dirname, 'lib', 'is-code-context.js'));
-const { readIssues, staleOpen } = require(path.join(__dirname, 'lib', 'read-issues-jsonl.js'));
+const log = require(path.join(__dirname, 'lib', 'hook-logger.js'));
+const payload = require(path.join(__dirname, 'lib', 'hook-payload.js'));
+const { makeBudget } = require(path.join(__dirname, 'lib', 'time-budget.js'));
+const C = require(path.join(__dirname, 'lib', 'claim-sync.js'));
+const L = require(path.join(__dirname, 'lib', 'landing.js'));
 
-let input = '';
-process.stdin.setEncoding('utf8');
-process.stdin.on('data', chunk => { input += chunk; });
-process.stdin.on('end', () => {
+const HOOK = 'beads-stop-check';
+
+async function main() {
   try {
-    // Guard the parse (F-3.4 class): a malformed payload must not be the only
-    // thing standing between the user and their in-progress/stale reminders.
-    let data = {};
-    if (input) {
-      try { data = JSON.parse(input); } catch { data = {}; }
+    if ((process.env.BRAYNEE_LANDING_CHECK || '').toLowerCase() === 'off') return;
+    const { raw } = await payload.read();
+    const tokens = C.tokensFor(raw);
+    if (!tokens || raw.stop_hook_active || !raw.transcript_path) return;
+    const claims = L.claimsOf(tokens);
+    if (!Object.keys(claims).length) return;
+
+    const budget = makeBudget(C.BUDGET_MS);
+    const held = [];
+    for (const [id, claim] of Object.entries(claims)) {
+      const { lines, next } = L.readSince(raw.transcript_path, claim.from);
+      const state = L.landingState(lines, id, claim.state);
+      if (state === 'none') { claim.from = next; continue; }
+      if (state === 'shipped') {
+        const issues = C.show([id], claim.dir, budget);
+        if (!issues) continue; // bd could not say: look again when the next turn ends
+        held.push(...issues.filter((i) => i.status === 'in_progress' && tokens.accepted.includes(C.tokenOf(i))));
+      }
+      delete claims[id];
     }
-
-    // F-3.2a + F-3.2b: gate on the SESSION's working dir (anchored at
-    // SessionStart), detected structurally — not this event's transient cwd
-    // and not a hardcoded ~/code. A vault-rooted session never dumps global
-    // beads state just because a subprocess cd'd into a code project.
-    const codeRoot = findCodeRoot(sessionDir(data));
-    if (!codeRoot) process.exit(0);
-    const beadsRoot = findBeadsRoot(codeRoot); // excludes the global ~/.beads
-    if (!beadsRoot) process.exit(0);
-    const cwd = beadsRoot;
-
-    const sections = [];
-
-    // Read the repo's issues.jsonl directly (the source of truth bd auto-exports)
-    // instead of querying the live Dolt server with `bd list`/`bd stale`. The
-    // per-repo jsonl is inherently scoped to THIS project, so it sidesteps the
-    // cp-o4g `--all` cross-project trap AND never spawns/hits dolt — safe under
-    // concurrent multi-session load (cp-6j5 / dolt-guard; the same move
-    // statusline-state.js already made).
-    const issues = readIssues(cwd);
-
-    // ── In-progress issues ────────────────────────────────────────────
-    const inProgress = issues.filter(i => i.status === 'in_progress');
-    if (inProgress.length > 0) {
-      const list = inProgress.map(i => `  [${i.id}] ${i.title}`).join('\n');
-      sections.push(
-        `## In-Progress Beads Issues\n${list}\n\n` +
-        `Close with \`bd close <id>\` or park with \`bd update <id> --status blocked\`.`
-      );
-    }
-
-    // ── Stale issues (open, untouched 14+ days) ───────────────────────
-    // staleOpen() approximates `bd stale` from each issue's updated_at.
-    const stale = staleOpen(issues, 14).slice(0, 5);
-    if (stale.length > 0) {
-      const list = stale.map(i => `  [${i.id}] ${i.title}`).join('\n');
-      sections.push(
-        `## Stale Beads Issues (14+ days)\n${list}\n\n` +
-        `Use \`bd update <id>\` to refresh or \`bd close <id>\` to close them.`
-      );
-    }
-
-    if (sections.length === 0) process.exit(0);
-
-    process.stdout.write(sections.join('\n\n'));
-    process.exit(0);
-  } catch {
-    process.exit(0);
+    // Unsaved means it would repeat every turn, so stay quiet instead.
+    if (!L.saveClaims(tokens, claims)) { log.warn(HOOK, 'could not save the claim record'); return; }
+    if (held.length) payload.emitContext(L.landingMessage(held), 'Stop');
+  } catch (e) {
+    log.error(HOOK, `crash: ${e.message}`);
   }
-});
+}
+
+main();

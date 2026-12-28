@@ -37,6 +37,7 @@ close gating and no status mirroring. Those are braynee's alone.
 | Verify before close | braynee `beads-close-gate.js` | |
 | Plan before claim | braynee `beads-claim-gate.js` + bd `validation.on-create=error` (set by `check-beads-init.js`) | bd refuses an issue without sections at create; braynee refuses a claim on one that was never planned. Complementary, not duplicate. |
 | One thread per issue | braynee `beads-claim-gate.js` (syncs, then refuses an issue another thread holds) + `beads-claim-sync.js` (marks and publishes the claim) | bd's `--claim` is atomic per database and per actor; every Claude thread is the actor `claude`, and cloud threads each have their own database. |
+| Finish or hand off a claim | braynee `beads-stop-check.js` + `lib/landing.js` | After a push or a new PR, tells the thread once that it still holds its issue. `bd prime` lists the closing steps at session start only. |
 | Status mirror (session note, active-issue.json, TodoWrite) | braynee `beads-status-sync.js`, `beads-todo-reminder.js` | |
 | PR ↔ issue link | braynee `beads-pr-external-ref.js` + `pr-standards.yml` in CI | |
 | `issues.jsonl` freshness | **bd** (`export.auto: true` + `pre-commit` export) | braynee's `check-beads-init.js` only makes sure `export.auto` is on. |

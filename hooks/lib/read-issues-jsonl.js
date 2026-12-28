@@ -58,15 +58,4 @@ function readRepoIssues(dir) {
 
 const isOpen = (i) => !!(i && i.status && i.status !== 'closed');
 
-// Server-free `bd stale` approximation: open issues untouched for `days` days.
-// nowMs is injectable for tests.
-function staleOpen(issues, days = 14, nowMs = Date.now()) {
-  const cutoff = nowMs - days * 24 * 60 * 60 * 1000;
-  return (issues || []).filter((i) => {
-    if (!isOpen(i)) return false;
-    const t = Date.parse(i.updated_at || i.created_at || '');
-    return Number.isFinite(t) && t < cutoff;
-  });
-}
-
-module.exports = { readIssues, readRepoIssues, isOpen, staleOpen };
+module.exports = { readIssues, readRepoIssues, isOpen };

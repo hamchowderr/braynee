@@ -17,6 +17,7 @@ const { bdSucceeded } = require(path.join(__dirname, 'lib', 'bd-command-result.j
 const { actorFor } = require(path.join(__dirname, 'lib', 'bd-actor.js'));
 const { makeBudget } = require(path.join(__dirname, 'lib', 'time-budget.js'));
 const C = require(path.join(__dirname, 'lib', 'claim-sync.js'));
+const { recordClaims } = require(path.join(__dirname, 'lib', 'landing.js'));
 const { parseClaims, ID_RE } = require(path.join(__dirname, 'beads-claim-gate.js'));
 
 const HOOK = 'beads-claim-sync';
@@ -76,6 +77,7 @@ async function main() {
       if (!ids.length) continue;
       const r = settle(ids, c.dir || p.cwd, tokens, note, actorFor(p.raw), budget);
       lost.push(...r.lost);
+      recordClaims(tokens, ids.filter((id) => !r.lost.includes(id)), c.dir || p.cwd, p.raw.transcript_path, p.toolInput.command);
       published = published && r.published;
     }
     if (lost.length) {

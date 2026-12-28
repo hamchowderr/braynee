@@ -67,7 +67,7 @@ Braynee declares its hooks in the plugin's `hooks/hooks.json` — they run autom
 | **PostToolUse** | `memory-index-sync.js`, `plan-capture.js`, `session-note-nudge.js`, `statusline-state.js`, `commit-cadence-nudge.js`, `beads-claim-sync.js`, `beads-claim-to-branch.js`, `beads-status-sync.js`, `beads-todo-reminder.js`, `beads-dashboard-refresh.js` | Keep `MEMORY.md` indexed, capture approved plans, nudge session-note updates and commit cadence, publish a claim so two threads never work on the same issue, branch on `bd … --claim`, and mirror beads ⇄ Claude todos |
 | **PreCompact** | `pre-compact-snapshot.js` | Snapshot context before a compaction |
 | **PostCompact** | `post-compact.js` | Restore and re-inject context after a compaction |
-| **Stop** | `session-auto-close.js`, `session-export-qmd.js`, `session-stop-check.js`, `beads-stop-check.js`, `stop-task-verify.js` | Close the session, export the transcript and refresh the QMD index, and run the session-close / beads / task checklists |
+| **Stop** | `session-auto-close.js`, `session-export-qmd.js`, `session-stop-check.js`, `beads-stop-check.js`, `stop-task-verify.js` | Close the session, export the transcript and refresh the QMD index, and run the session-close and task checklists; after a push or a new PR, remind the thread once to close its issue or note what is left |
 | **StopFailure** | `stop-failure.js` | Detect a Stop that didn't produce a clean wrap |
 | **SessionEnd** | `session-end.js` | Finalize the session note and clean up |
 | **ConfigChange** | `config-change-resurface.js` | Resurface relevant context after a Claude Code config change |
