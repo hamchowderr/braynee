@@ -1,238 +1,277 @@
-# engagement — paid client work. Same build shape as `project`, plus the
-# three client-coordination steps internal work doesn't need: discovery,
-# review (sign-off), and handoff.
+# engagement — paid client work, from reading what the client sent to handing it over.
 #
 # Pour with:
 #   bd mol pour engagement --var client="Acme Co" --var deliverable="..."
 #
-# Use this for: anything you're billing for. For your own projects, use
-# the `project` formula instead.
+# Use this when a client is paying and the work needs their agreement, their
+# accounts and their sign-off. A quick fix for a client is a plain beads issue.
+# For your own projects, use `project`.
+#
+# If this repo's issues could ever be public, name the client by role
+# ("a retail client"), not by name.
+#
+# Four human gates, opened only by the owner:
+#   discovery — the call has been held
+#   build     — the client agreed to the scope in writing
+#   review    — the client has tried it and sent their feedback
+#   live      — the client signed off, and the owner has put it live
+#
+# A gate is `[steps.gate]`, directly under its step. `[steps.<id>.gate]` is dropped
+# without an error, and the gate never exists.
 formula     = "engagement"
 description = """
-Paid client engagement. Seven-step shape: discovery (human gate) → scope →
-build → QA → client review (human gate) → ship → handoff. Deliverable-
-agnostic; works for landing pages, agents, automations, plugins, whatever.
-For internal work, use `project`.
+Paid client work: read everything they sent → discovery call → their own accounts →
+agreed scope → build → check against their words → client review → live → handover.
+The owner sends every message, merges, and puts it live. An agent never does.
 """
-version = 1
+version = 2
 type    = "workflow"
 
 [vars.client]
-description = "Client / engagement name (e.g. Acme Co)"
+description = "Client name, or their role if this repo could become public"
 required    = true
 
 [vars.deliverable]
-description = "Short description of what you're building for them (e.g. 'Next landing page', 'Mastra RAG agent over their docs', 'WordPress lead-form plugin')"
+description = "What you are building for them (e.g. 'booking page', 'support agent over their docs')"
 required    = true
 
 [vars.reference]
-description = "Optional URL, repo, or vault note to learn the client's current state from"
+description = "Where their material is: emails, recording, doc, repo, or vault note"
 required    = false
-default     = ""
+default     = "none given: ask the owner where it is"
+
+[vars.request]
+description = "The client request this work answers, if you track requests somewhere else"
+required    = false
+default     = "none"
 
 # -----------------------------------------------------------------------------
 
 [[steps]]
-id    = "discovery"
-title = "Discovery call with {{client}} — {{deliverable}}"
-type  = "human"
+id       = "read"
+title    = "Read everything {{client}} sent"
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
 description = """
-Discovery / kickoff call with {{client}}. Capture into the {{client}}
-project note under ## Discovery:
+Material: {{reference}}. Client request: {{request}}.
 
-- Goal: what business outcome does this serve?
-- Constraints: budget, deadline, tech they must / can't use.
-- Audience: who interacts with this, in what context?
-- Success criteria: how do we know it's done?
-- Reference: {{reference}} (if provided, review BEFORE the call so you ask
-  sharper questions).
-- Out-of-scope: what's deliberately NOT included.
+Read all of it, to the end: every email in the thread, every attachment, chat
+messages, the full recording transcript. Look at past work with this client too.
 
-`bd gate resolve` this issue once the call is held and findings are written
-down. Downstream is gated on this — don't skip it.
+Write in the client's note, under ## What They Asked For:
+- each thing they asked for, in their words, with where it was said
+- anything the owner promised, and by when
+- every tool and platform they mentioned, and who uses it
+- what is already done
+- questions only the client can answer
 
 ## Acceptance Criteria
-- The discovery call with {{client}} has been held.
-- The {{client}} project note has a ## Discovery section covering goal,
-  constraints, audience, success criteria, and out-of-scope.
-- Open questions left after the call are listed, each with an owner.
-- The discovery gate is resolved with `bd gate resolve`.
+- Every source is listed as read, or named as missing.
+- Each request and promise has its source next to it.
+- The owner has the questions to ask on the call.
 """
 
-  # Must be `[steps.gate]` (attaches to the step directly above — discovery).
-  # `[steps.discovery.gate]` is silently dropped by the toml parser (the `.<id>.`
-  # path segment has no Step field), so the gate would never materialize at pour.
+# -----------------------------------------------------------------------------
+
+[[steps]]
+id       = "discovery"
+title    = "Write up the discovery call with {{client}}"
+needs    = ["read"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+description = """
+The owner has held the call. Read the full transcript, or the owner's notes if there
+is no recording. Never fill a gap with a guess.
+
+Add to the client's note, under ## Discovery: the business result they want, who will
+use it and on what device, limits (budget, date, tools they must or cannot use), how
+they will judge that it works, and what is not included.
+
+## Acceptance Criteria
+- The note covers the result, the users, the limits, how it is judged, and what is
+  not included.
+- Every question from before the call has an answer or is marked still open.
+- Names and promises match the transcript.
+"""
+
+  # The call has been held.
   [steps.gate]
-  type    = "human"
-  timeout = "168h"
+  type = "human"
 
 # -----------------------------------------------------------------------------
 
 [[steps]]
-id    = "scope"
-title = "Scope + acceptance criteria — {{client}} {{deliverable}}"
-needs = ["discovery"]
+id       = "accounts"
+title    = "Get the accounts for {{deliverable}} ready"
+needs    = ["discovery"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "sonnet", execution_reasoning_effort = "medium", execution_mode = "review" }
 description = """
-Turn discovery findings into a concrete scope doc with bulleted acceptance
-criteria.
+The client opens every account in their own name, pays for it, and invites the owner.
+Nothing is built in the owner's accounts to be moved later.
 
-1. In the {{client}} project note under ## Scope, write the deliverable in
-   one sentence, AC as bullets, and explicit non-goals.
-2. If the engagement warrants a PRD, scaffold one at
-   `2. Areas/Product Manager/PRDs/{{client}}-{{deliverable | slug}}.md`
-   via `/braynee:prd`.
-3. Send the scope to {{client}} for written confirmation (email or chat).
-   Don't move on until they've said yes in writing.
-
-Close with: `bd close <id> --reason "scope confirmed by {{client}} on <date>"`.
+1. List what this work needs: hosting, database, secrets store, code, domain, AI usage,
+   and any service it connects to. Check what the client already has first.
+2. Draft plain steps for each one the client must open, for the owner to send. No
+   passwords by email or chat.
+3. Once invited, check each login reaches the client's account, not the owner's.
+4. Create the empty keys by name in the client's secrets store. List the ones still to
+   be filled. Never read or print a value.
 
 ## Acceptance Criteria
-- The {{client}} project note has a ## Scope section: the deliverable in
-  one sentence, acceptance criteria as bullets, and explicit non-goals.
-- Each scope bullet is testable by QA without asking {{client}} again.
-- {{client}} has confirmed the scope in writing, and the date is in the
-  close reason.
+- Every account is owned by the client, and the owner has been invited.
+- Each login was checked, and the account it reaches is named.
+- Missing keys are listed by name, with who fills each one.
 """
 
 # -----------------------------------------------------------------------------
 
 [[steps]]
-id    = "build"
-title = "Build — {{client}} {{deliverable}}"
-needs = ["scope"]
+id       = "scope"
+title    = "Draft the scope for {{client}}: {{deliverable}}"
+needs    = ["discovery"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
 description = """
-Implement {{deliverable}} against the confirmed AC. Spawn sub-issues for
-larger builds; wire with `bd dep add`. Close this issue only when all
-sub-work is done.
+Write in the client's note, under ## Scope: the deliverable in one sentence, what
+"done" means as a list, and what is not included. Check it against everything they
+asked for: each request is in the scope or listed as not included.
 
-Universal rules:
-- Only build what's in scope. No invented features.
-- UI work uses the project's existing component registry / design system —
-  no hand-rolled primitives.
-- Agent work follows the Mastra template patterns (mastra-base).
-- Never commit secrets — `infisical run` to inject; placeholders in .env.
+If it needs research, mockups or several features, write a PRD with `/braynee:prd`.
 
-## Design
-Build strictly against the confirmed scope. Split larger builds into
-child issues linked with `bd dep add`, so each piece closes on its own
-evidence.
+Draft the message to the client in plain words. The owner sends it. STOP there.
 
 ## Acceptance Criteria
-- {{deliverable}} is implemented against every confirmed scope bullet,
-  and nothing outside scope was added.
-- All child issues opened under this step are closed.
-- The project's own checks (lint / typecheck / tests, where they exist)
-  pass on the final commit.
-- No secret value is committed; secrets are injected at runtime.
+- Each item can be checked without asking the client again.
+- Every request from "What They Asked For" is included or listed as not included.
+- The owner has the scope and the message to send.
 """
 
 # -----------------------------------------------------------------------------
 
 [[steps]]
-id    = "qa"
-title = "Internal QA — {{client}} {{deliverable}}"
-needs = ["build"]
+id       = "build"
+type     = "epic"
+title    = "Build {{deliverable}} for {{client}}"
+needs    = ["scope", "accounts"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
 description = """
-Quality pass BEFORE the client sees anything. Adapt checks to deliverable:
+The client agreed to the scope in writing. Build that and nothing else, in the
+client's accounts.
 
-- Web / UI: a11y (axe), Lighthouse perf/SEO, keyboard nav, mobile.
-- Agent: happy path + 2-3 failure cases; check token usage + latency.
-- Automation: dry-run with sample data; verify error paths route somewhere.
-- Plugin: install on a clean test env; verify activate/deactivate clean.
-- Server / deploy: health endpoint, logs sane, no secrets in stdout.
-
-Every AC gets a tick or a written explanation. No silent skips.
+- With a PRD: pour `project` for it and link it here. Stop it before its live step;
+  the review below comes first.
+- Without one: one issue per piece of work under this epic, each with acceptance
+  criteria.
+- Record each visible change before and after (`proof.mjs <issue> before|after <file>`)
+  and put both in the PR.
+- Follow the project's own design system and official docs. Use made-up data.
+- Put it on a preview the client can open. Something new they ask for is a new scope
+  question for the owner, not extra work.
 
 ## Acceptance Criteria
-- Every scope bullet is marked passed, or carries a written explanation.
-- The checks for this deliverable type (listed above) were run, and the
-  evidence is linked in the close reason.
-- Defects found are fixed, or filed as their own issues and disclosed
-  before the client review.
+- Every scope item works on the preview.
+- Every issue under this epic is closed with evidence.
+- The project's own checks pass, and no secret value is committed.
 """
 
-# -----------------------------------------------------------------------------
-
-[[steps]]
-id    = "review"
-title = "Client review + sign-off — {{client}}"
-needs = ["qa"]
-type  = "human"
-description = """
-Send {{client}} something they can poke at: preview URL, staging instance,
-demo video, test access — whatever fits the deliverable.
-
-Collect feedback in ONE batch. Schedule a review call or a single async
-pass. Apply changes; redeploy. Repeat only if the client surfaces real
-issues — don't invite endless rounds.
-
-`bd gate resolve` this ONLY when {{client}} has signed off in writing.
-No assumed-yes — the ship step is hard to reverse.
-
-## Acceptance Criteria
-- {{client}} has had access to a reviewable version (preview, staging,
-  demo, or test access).
-- Feedback is collected in one batch, and each item is applied or
-  answered.
-- {{client}} has signed off in writing, and the review gate is resolved
-  with `bd gate resolve`.
-"""
-
-  # `[steps.gate]` attaches to the step directly above (review) — see the discovery
-  # gate note; `[steps.review.gate]` would be silently dropped at pour.
+  # The client agreed to the scope in writing.
   [steps.gate]
-  type    = "human"
-  timeout = "336h"
+  type = "human"
 
 # -----------------------------------------------------------------------------
 
 [[steps]]
-id    = "ship"
-title = "Ship — {{client}} {{deliverable}}"
-needs = ["review"]
+id       = "qa"
+title    = "Check {{deliverable}} against what {{client}} asked for"
+needs    = ["build"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
 description = """
-Take the signed-off thing to production / final home:
+An agent that did not build it does this, before the client sees anything.
 
-- Web app: merge to main, verify production deploy, point custom domain.
-- Agent: promote staging to production on Coolify; swap DNS if relevant.
-- Automation: activate in the production n8n instance.
-- Plugin: upload signed zip to client's site, activate.
-- Server / resource: flip env from staging to production, monitor.
-
-Verify it works end-to-end IN production (not just that deploy succeeded).
-Capture the production URL / location in the {{client}} project note.
+1. Go back to the client's own words, not the issue list. Try each thing they asked
+   for on the preview.
+2. Do the whole job from start to finish as their user, on that user's device,
+   including cancelling, mistakes, and what happens afterwards (the email, the record).
+3. Checks for its type. Web: keyboard, phone, speed. Agent: normal and failing cases,
+   cost per run. Automation: a full run, and where errors go. Plugin: a clean install.
+4. Fix what fails, then draft the review message: the link, what to try, and what is
+   still open. The owner sends it. STOP there.
 
 ## Acceptance Criteria
-- The signed-off version runs in production or its final home.
-- It is verified working end to end there â€” a behavior check, not only a
-  successful deploy.
-- The production URL or location is recorded in the {{client}} project
-  note.
+- Every request is marked works, not included, or still open, with proof.
+- A full run from start to finish was done, not only parts of it.
+- The owner has the review message, with nothing internal in it.
 """
 
 # -----------------------------------------------------------------------------
 
 [[steps]]
-id    = "handoff"
-title = "Handoff + close — {{client}}"
-needs = ["ship"]
+id       = "review"
+title    = "Work through {{client}}'s feedback"
+needs    = ["qa"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
 description = """
-Wrap the engagement so {{client}} can operate without you:
+The client has tried it and sent feedback. Read all of it, attachments included.
 
-1. Handoff doc (README or wiki page): how to use, how to update content,
-   where logs live, who to contact for what.
-2. Access transfer where it makes sense (repo, n8n, domain), or document
-   what stays under your own accounts and why.
-3. Send the handoff doc + final invoice. Capture a testimonial if they're
-   happy.
-4. Update the {{client}} project note: status → shipped, add production
-   URL / location.
+1. One issue per point: a fix, a question, or new work for the owner to decide on.
+2. Finish the fixes and check each one on the preview before anyone replies.
+3. Draft one reply: what changed, what did not and why, what they still need to do.
+   Ask for their written yes. The owner sends it.
+4. Give the owner the steps to put it live and to go back to the last version. STOP
+   there. The owner merges and puts it live, never an agent.
 
 ## Acceptance Criteria
-- A handoff doc exists that covers use, content updates, logs, and
-  contacts.
-- Access is transferred, or the reason it stays with you is written down.
-- The handoff doc and the final invoice are sent to {{client}}.
-- The {{client}} project note shows status shipped and the production
-  URL or location.
+- Every point has an answer, and each fix was seen working on the preview.
+- The owner has the reply and the steps to put it live and go back.
+"""
+
+  # The client has tried it and sent their feedback.
+  [steps.gate]
+  type = "human"
+
+# -----------------------------------------------------------------------------
+
+[[steps]]
+id       = "live"
+title    = "Check {{deliverable}} live for {{client}}"
+needs    = ["review"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+description = """
+The client signed off in writing and the owner has put it live. Open the live version,
+not the preview, and do the main job from start to finish. Use made-up data and never a
+real payment. Read the live logs.
+
+If the main job fails, tell the owner at once with the way back to the last version.
+
+## Acceptance Criteria
+- Every scope item works on the live version, and the logs show no new errors.
+- A video of the main job on the live version is linked on this issue.
+- The live address is in the client's note.
+"""
+
+  # The client signed off in writing, and the owner has put it live.
+  [steps.gate]
+  type = "human"
+
+# -----------------------------------------------------------------------------
+
+[[steps]]
+id       = "handover"
+title    = "Hand {{deliverable}} over to {{client}}"
+needs    = ["live"]
+metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "sonnet", execution_reasoning_effort = "high", execution_mode = "review" }
+description = """
+1. A guide for the people who will use it, on the real live version: a short video or
+   pages with pictures, in plain words. How to use it, how to change content, who to
+   contact.
+2. Check ownership in each account itself, not in old notes: hosting, database, keys,
+   code, domain, automations. The client is the owner of each. Anything still in the
+   owner's name is listed with how to move it.
+3. Remove test data and test accounts from the live version.
+4. Draft the final message for the owner to send. The owner handles the invoice.
+5. Update the client's note and the client request ({{request}}), if there is one.
+   `bd dolt push`.
+
+## Acceptance Criteria
+- The client's team can do the main job by following the guide.
+- The client owns every account, or the owner has the list of what is left.
+- No test data is on the live version.
+- The owner has the final message to send.
 """

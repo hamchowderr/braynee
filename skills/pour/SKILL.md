@@ -3,11 +3,11 @@ name: pour
 description: >
   Pour a beads workflow formula — turn a recipe into a linked, gated
   molecule of beads issues with one command. Walks the user through
-  picking a formula (project, engagement, braynee-release) and supplying
+  picking a formula (project, engagement, autonomous-ship, braynee-release) and supplying
   its vars, then runs `bd mol pour`. Use when the user says "pour",
   "start a project", "new client engagement", "ship a release",
   "kick off X", "spin up a workflow", or "/braynee:pour".
-argument-hint: "[project | engagement | braynee-release] (or no args to pick from a menu)"
+argument-hint: "[project | engagement | autonomous-ship | braynee-release] (or no args to pick from a menu)"
 allowed-tools: Bash(bd:*)
 ---
 
@@ -29,7 +29,8 @@ can be added or removed.
 | Formula | Use when |
 |---|---|
 | **project** | A new product with an approved PRD. 9 steps: setup → issues → check → first feature → try it as the customer → the rest → safe to launch → check it live → close out. The owner opens three gates: before the first feature, before the rest, and after putting it live. |
-| **engagement** | Paid client work. 7 steps: discovery → scope → build → qa → review → ship → handoff. Two human gates (discovery, review). |
+| **engagement** | Paid client work that needs the client's agreement, accounts and sign-off. 9 steps: read everything they sent → discovery call → their accounts → scope → build → check against their words → their feedback → check it live → hand over. The owner opens four gates: the call was held, the scope was agreed in writing, feedback came in, and it is signed off and live. |
+| **autonomous-ship** | One piece of work of any size that an agent takes from start to PR without checking in. 6 steps: scope → checks exist → build → PR with a preview → checks pass → check it live. It stops at the PR; the owner merges and puts it live. |
 | **icp-test** | Repeat the customer test on a preview. Temporary: run it with `bd mol wisp`, never pour. |
 | **braynee-release** | Shipping a new braynee plugin version. 4 steps: selftest → sandbox → deploy-cache → bump. No PR. |
 
@@ -52,7 +53,8 @@ quick reference, the formula files are authoritative):
 | Formula | Required | Optional |
 |---|---|---|
 | project | `prd` (the PRD file name, without `.md`) | — |
-| engagement | `client`, `deliverable` | `reference` |
+| engagement | `client`, `deliverable` | `reference`, `request` |
+| autonomous-ship | `name`, `repo`, `branch`, `deploy_target` | `ci_workflow`, `gate_cmd`, `secret_source` |
 | icp-test | `prd`, `preview` | — |
 | braynee-release | `version` (semver `X.Y.Z`) | — |
 
