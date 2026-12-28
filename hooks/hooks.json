@@ -203,7 +203,7 @@
             "type": "command",
             "command": "node",
             "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/beads-claim-gate.js"],
-            "timeout": 10
+            "timeout": 15
           },
           {
             "type": "command",
@@ -460,6 +460,17 @@
             "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/commit-cadence-nudge.js"],
             "timeout": 60,
             "async": true
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/beads-claim-sync.js"],
+            "timeout": 15
           }
         ]
       },

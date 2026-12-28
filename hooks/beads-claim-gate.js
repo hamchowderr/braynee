@@ -32,6 +32,10 @@
 // the owner's approval (bd 1.4.2), so a claim held by an open human gate, on the
 // issue, a parent or a blocker, is refused here (scripts/lib/human-gates.js).
 //
+// Other threads: once the plan checks pass, the latest issues are pulled from the
+// Dolt remote and an issue another thread is working on is refused
+// (lib/claim-sync.js). The plan checks go first so a slow remote never costs them.
+//
 // Fails OPEN: if bd is missing, errors, times out, prints something that is not
 // JSON, or does not know the id, the claim goes through. This gate exists to stop
 // a plan-less claim, never to stand between the user and a broken bd.
@@ -52,6 +56,7 @@ const { toNativePath } = require(path.join(__dirname, 'lib', 'git-command.js'));
 const { runBdSafe } = require(path.join(__dirname, 'lib', 'bd-safe.js'));
 const { makeBudget } = require(path.join(__dirname, 'lib', 'time-budget.js'));
 const { openHumanGatesFor, gatedStep } = require(path.join(__dirname, '..', 'scripts', 'lib', 'human-gates.js'));
+const claimSync = require(path.join(__dirname, 'lib', 'claim-sync.js'));
 const { SEEDED_ACCEPTANCE_PREFIX } = require(path.join(__dirname, '..', 'scripts', 'lib', 'prd-seed-core.js'));
 
 const HOOK = 'beads-claim-gate';
@@ -335,6 +340,16 @@ function waitingMessage(waiting) {
     'Tell the owner what is ready and stop. Do not look for another way to start it.'].join('\n');
 }
 
+// Pure: does the command give the issue up (`bd unclaim <id>`) before claiming it?
+function releasedFirst(command, id) {
+  const parts = splitSegments(stripHeredocBodies(command));
+  return parts.some((seg, i) => {
+    if (i % 2) return false;
+    const t = tokenize(String(seg).trim());
+    return baseCmd(t[0] || '').toLowerCase() === 'bd' && t.includes('unclaim') && t.includes(id);
+  });
+}
+
 // ── I/O ──────────────────────────────────────────────────────────────────────
 
 // One bd lint call per claim; the budget is shared so several claims in one
@@ -375,9 +390,11 @@ async function main() {
       process.exit(0);
     }
 
+    const total = makeBudget(claimSync.BUDGET_MS);
     const budget = makeBudget(BUDGET_MS);
     const findings = [];
     const waiting = [];
+    const targets = [];
     for (const c of claims) {
       const cwd = c.dir || p.cwd;
       let ids = c.ids;
@@ -387,6 +404,7 @@ async function main() {
         ids = [id];
       }
       if (!ids.every((id) => ID_RE.test(id))) continue;
+      targets.push({ ids, cwd });
       const all = bdJson('bd list --all --include-gates -n 0 --json', cwd, budget);
       if (Array.isArray(all)) {
         for (const id of ids) {
@@ -411,9 +429,34 @@ async function main() {
     }
 
     const merged = mergeFindings(findings);
-    if (!merged.length) process.exit(0);
-    log.warn(HOOK, `blocked claim of ${merged.map((f) => f.id).join(', ')} (missing sections or metadata)`);
-    payload.block(blockMessage(merged));
+    if (merged.length) {
+      log.warn(HOOK, `blocked claim of ${merged.map((f) => f.id).join(', ')} (missing sections or metadata)`);
+      payload.block(blockMessage(merged));
+      return;
+    }
+
+    const tokens = claimSync.tokensFor(p.raw);
+    if (!tokens) return;
+    const pulled = new Map();
+    const held = [];
+    const before = {};
+    for (const t of targets) {
+      if (!pulled.has(t.cwd)) pulled.set(t.cwd, claimSync.pull(t.cwd, total));
+      const issues = claimSync.show(t.ids, t.cwd, total) || [];
+      for (const i of issues) if (i && i.id) before[i.id] = claimSync.tokenOf(i);
+      held.push(...claimSync.heldByOthers(issues, tokens).filter((i) => !releasedFirst(command, i.id)));
+    }
+    if (held.length) {
+      log.warn(HOOK, `blocked claim of ${held.map((i) => i.id).join(', ')} (held by another thread)`);
+      payload.block(claimSync.heldMessage(held));
+      return;
+    }
+    const results = [...pulled.values()];
+    claimSync.saveNote(tokens, { before, synced: results.length > 0 && results.every((r) => r === 'ok') });
+    if (results.includes('failed')) {
+      log.warn(HOOK, 'could not pull before the claim');
+      payload.emitContext('braynee: could not get the latest issues from the Dolt remote before this claim, so another thread may already hold it. Run `bd sync` and read its message before starting work.', 'PreToolUse');
+    }
   } catch (e) {
     log.error(HOOK, `crash: ${e.message}`);
     process.exit(0); // never break the tool call
@@ -423,4 +466,4 @@ async function main() {
 if (require.main === module) main();
 
 module.exports = { parseClaims, blockingFindings, seededStubFindings, metadataFindings, createMissingMetadata,
-  suppliedMetadata, mergeFindings, blockMessage, waitingMessage, ID_RE, REQUIRED_METADATA };
+  suppliedMetadata, mergeFindings, blockMessage, waitingMessage, releasedFirst, ID_RE, REQUIRED_METADATA };
