@@ -1,20 +1,25 @@
-# autonomous-ship — scope -> CI green -> human merge -> deploy -> verify-live.
+# autonomous-ship — an agent takes one piece of work from scope to a reviewed-ready PR,
+# stops, and checks the live version after the owner has put it live.
+#
+# Use it for work of any size, when the agent should go from start to PR without
+# checking in: a feature, a fix, a redesign. It makes 6 linked issues, so for a
+# wording change or a one-line fix a plain beads issue is enough.
+#
 # Pour with (deploy_target is required; pick one of the supported targets):
 #   bd mol pour autonomous-ship \
 #     --var name=my-feature --var repo=owner/name \
 #     --var branch=feature/my-feature --var deploy_target=vercel
 #
-# Two gates make this autonomous-but-safe:
-#   - gh:run  (declared below on ci-green) — resolves when blocking CI is green.
+# Two gates:
+#   - gh:run on ci-green — resolves when blocking CI is green.
 #     await_id="{{ci_workflow}}" is a workflow-name HINT; `bd gate discover`
 #     (or gh:run self-discovery) fills the actual run id by SHA/branch/time.
-#   - gh:pr   (NOT declared here) — created at RUNTIME by the open-pr step once a
-#     PR number exists, blocking `ship` until a HUMAN merges. Autopilot NEVER
-#     merges. See the open-pr description for the exact wiring sequence.
+#   - human on verify-live — the owner merges, puts it live, then opens it.
+#     An agent never merges and never puts anything live.
 formula = "autonomous-ship"
-version = 1
+version = 2
 type    = "workflow"
-description = "Scope -> wait CI green (gh:run) -> wait merge (gh:pr, human) -> deploy -> verify-live. Agnostic via vars."
+description = "Scope -> build -> PR with a preview and before/after -> CI green (gh:run) -> the owner puts it live (human) -> check it live."
 
 [vars.name]
 required = true
@@ -46,10 +51,16 @@ title = "Scope: {{name}}"
 description = """
 One paragraph: deliverable, done-criteria, explicit non-goals.
 
+Record the real state now, before any change: a video for anything you click
+through (`agent-browser record start <file>.webm`, then `record stop`), a picture
+for one still screen. Save it with `proof.mjs <build issue> before <file>`. Nothing
+to see: keep the output instead.
+
 ## Acceptance Criteria
 - One paragraph states the deliverable, the done criteria, and explicit
   non-goals for {{name}}.
 - Each done criterion is checkable by a command, a test, or a live check.
+- The state before the change is saved on the build issue.
 """
 
 [[steps]]
@@ -72,34 +83,38 @@ id = "build"
 title = "Build: {{name}}"
 needs = ["ci-harness"]
 description = """
-Implement against scope. Run {{gate_cmd}} (or lint+typecheck+test if empty). Hard-stop on red.
+Implement against scope. Run {{gate_cmd}} (or lint+typecheck+test if empty). Hard-stop on red. Secrets come from {{secret_source}}, by name; never print a value.
+
+Record the same steps again and save them with `proof.mjs <this issue> after <file>`. Look at both: what was asked for changed, and nothing else did.
 
 ## Acceptance Criteria
 - The scope's done criteria are implemented on {{branch}}.
 - The local gate (the gate_cmd var, or lint + typecheck + test when it is
   empty) passes on the final commit.
 - No secret value is committed.
+- Before and after are recorded (link_before, link_after), or the output from
+  before and after when there is nothing to see.
 """
 
 [[steps]]
 id = "open-pr"
-title = "Open PR + wire gates: {{name}}"
+title = "Open the PR with a preview: {{name}}"
 needs = ["build"]
 description = """
-RUNTIME GATE WIRING (gh:pr cannot be declared statically — no PR number exists at pour):
 1. git push -u origin {{branch}}
 2. bd gate discover --branch {{branch}}            # fills the gh:run gate await_id
 3. gh pr create --fill --base main --head {{branch}}
-   NUM=$(gh pr view {{branch}} --json number --jq .number)
-4. bd gate create --type=gh:pr --blocks <SHIP_ISSUE_ID> --await-id "$NUM" -r "wait human merge"
-   (get <SHIP_ISSUE_ID> from `bd mol show` after pour)
-5. Report PR URL + preview; bd gate add-waiter; then STOP. NEVER merge.
+4. Put the before and after in the PR, as `proof.mjs` printed them, and the address
+   of a preview the owner can open. If {{deploy_target}} gives no web preview, say how to
+   try the build instead (an installer, a pre-release version, a command).
+5. Open the preview yourself and go through the done criteria.
+
+NEVER merge and NEVER put it live.
 
 ## Acceptance Criteria
 - {{branch}} is pushed and a PR against main is open.
+- The PR shows the before and after, and the preview or build works when opened.
 - The gh:run gate has its run id filled by `bd gate discover`.
-- A gh:pr gate blocks the ship step and waits on the PR number.
-- The PR URL is reported; the agent did not merge.
 """
 
 [[steps]]
@@ -111,10 +126,15 @@ Wait for the blocking CI workflow ({{ci_workflow}}) to go green on the PR.
 The gh:run gate on this step resolves on its own; a red run is fixed on
 {{branch}} and pushed again.
 
+Then tell the owner it is ready: the PR, the preview, the before and after, and the
+exact steps to put it live on {{deploy_target}} and to go back to the last version.
+STOP there.
+
 ## Acceptance Criteria
 - The latest blocking CI run for {{branch}} is green.
 - The gh:run gate is resolved.
 - The advisory review workflow is not counted toward green.
+- The owner has the PR, the preview, and the steps to put it live and go back.
 """
 
 # Gate MUST use the array-of-tables nested form `[steps.gate]` (attaches to the
@@ -128,30 +148,21 @@ await_id = "{{ci_workflow}}"
 timeout  = "2h"
 
 [[steps]]
-id = "ship"
-title = "Ship: {{name}} -> {{deploy_target}}"
+id = "verify-live"
+title = "Check it live: {{name}}"
 needs = ["ci-green"]
 description = """
-Blocked by the runtime gh:pr gate until a HUMAN merges. Then deploy per {{deploy_target}}; secrets via {{secret_source}} (infisical run / .env). Presence-check CI secrets via `gh secret list` — never read values.
+The owner has merged it and put it live. Open the LIVE version, not the preview, and prove it works (behavior, not 'deploy succeeded'). WEB: run the project's Playwright tests against the live address, or go through the done criteria in a hidden browser. ELECTRON: drive it via Playwright `_electron`. CLI/API/package: install or call the released version. Use made-up data and never a real payment.
+
+If it fails, tell the owner at once with the way back to the last version.
 
 ## Acceptance Criteria
-- A human merged the PR; the agent did not merge it.
-- {{name}} is deployed to {{deploy_target}}, with secrets injected from
-  {{secret_source}} and no value printed or committed.
-- The deploy result (URL, version, or release id) is in the close reason.
-"""
-
-[[steps]]
-id = "verify-live"
-title = "Verify {{name}} live"
-needs = ["ship"]
-description = """
-Behavioral verification — drive the DEPLOYED artifact and prove it works (behavior, not 'deploy succeeded'). WEB: use Playwright — `npx playwright init-agents --loop=claude`, then author/repair an e2e with the Test Agents (Planner/Generator, Healer) or record one via `playwright codegen`, and run it headless with `playwright test`; emit a trace artifact on failure (the gh:run gate runs the suite in CI). ELECTRON: drive it via Playwright `_electron`. CLI/API: a smoke/curl check. Close-evidence MUST cite the trace / test result, never the bare word 'verified'.
-
-## Acceptance Criteria
-- The deployed artifact passes a behavioral check for the scope's done
-  criteria (e2e test, Electron drive, or smoke/curl check).
-- The close reason cites the test result or trace, not the bare word
-  "verified".
+- The live version passes a check for each of the scope's done criteria.
+- The close reason names the live address or version and cites the test result,
+  trace or video, not the bare word "verified".
 - A failing check reopens work instead of closing this issue.
 """
+
+  # The owner has merged it and put it live. Attaches to the step above.
+  [steps.gate]
+  type = "human"

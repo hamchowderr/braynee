@@ -5,7 +5,7 @@
 // `bd gate check` to resolve any whose external condition is now met
 // (gh:run/gh:pr completed, timer elapsed, bead closed). Resolving a gate
 // unblocks its downstream step on the next `bd ready` — this is the resume path
-// for the autonomous-ship drain (a merged PR unblocks `ship` with no manual
+// for the autonomous-ship drain (green CI unblocks `ci-green` with no manual
 // gate commands).
 //
 // Never hard-blocks (exit 0 always). Cheap: the `bd gate list` pre-check means

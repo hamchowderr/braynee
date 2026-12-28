@@ -124,8 +124,9 @@ For every issue:
   one still screen. Save both with `proof.mjs <issue> before|after <file>`. It
   prints the text for the PR, where a video plays; check that both show there. In a
   cloud session the files wait on a branch: say so in the PR, and run
-  `proof.mjs --collect` on the owner's computer before the owner reviews. Use made-up data. Nothing there yet: record that. A mockup is the
-  plan, never the before. Nothing to see: use the output instead.
+  `proof.mjs --collect` on the owner's computer before the owner reviews.
+  Use made-up data. Nothing there yet: record that. A mockup is the plan, never the
+  before. Nothing to see: use the output instead.
 - Look at both. What was asked for changed, and nothing else did.
 - A question comes up: make it a research issue and let the work wait for it.
   `bd create "<question>" -t spike --acceptance "Answered, with a source" --deps discovered-from:<issue> -d "<text>"`
