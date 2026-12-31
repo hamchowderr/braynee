@@ -72,7 +72,7 @@ export function buildManifest(claudePlugin) {
   return {
     name: claudePlugin.name,
     version: claudePlugin.version,
-    description: 'Braynee: an Obsidian-backed second brain. Skills, beads guards and session hooks; see docs/codex-compat.md for what runs on Codex.',
+    description: 'Braynee tracks every piece of agent work in beads and keeps your second brain (an Obsidian vault) current with everything else, using command-line tools any agent harness can run. See docs/codex-compat.md for what runs on Codex.',
     author: { name: claudePlugin.author?.name },
     homepage: claudePlugin.homepage,
     repository: claudePlugin.repository,
