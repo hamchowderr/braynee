@@ -41,7 +41,7 @@ tracking. Hooks bind them together.
   - `check-git-init` — runs `git init -b main` if missing
   - `check-beads-init` — runs `bd init` if missing
   - `session-auto-track` — creates session note + surfaces PRD context
-- Workflow per issue: `bd update <id> --claim` → edits → `bd close <id>`
+- Workflow per issue: `bd update <id> --claim` → edits → test → `bd close <id> --reason "… VERIFY: <what ran and what happened>"`
 - Braynee logs bd status changes to the session note, branches on claim (if enabled), nudges to commit every 15 closed issues
 
 ### 5. Ship + Evolve

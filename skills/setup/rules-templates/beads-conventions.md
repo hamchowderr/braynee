@@ -37,7 +37,7 @@ it, it's probably TodoWrite, not a bead.
 - **Capture the why** in `--design` as you decide — not just what you did.
 - **Reversed a decision?** `bd supersede <old> --with <new>` — link old → new. Never silently close-and-delete; the trail must show *why it changed*.
 - **Found work mid-task?** `bd create "…" --design "…" --acceptance "…" --deps discovered-from:<current>` — preserve the causal link.
-- **Close with a reason:** `bd close <id> --reason "…"` — how/why it ended, with evidence.
+- **Close with a reason and proof:** `bd close <id> --reason "… VERIFY: <what ran and what happened>"`. braynee blocks closing a feature, task or bug without a `VERIFY:` line in the reason or the notes. Record only what was really run; if it can't be tested yet, leave it open and note what it is waiting for. Dropped or duplicate work uses `NO CHANGE: <why>`. Use `--force` only when the user asks for it.
 
 ## No user-specific data in shareable artifacts
 A beads tracker travels with its repository. The whole database — issues, close reasons,

@@ -182,7 +182,7 @@ Tier-1 tests passing). Do not close a build issue on red, or when the gate was
 never run — mark it `blocked` instead.
 If yes:
 ```bash
-bd close <id> --reason "<one-sentence what was done>"
+bd close <id> --reason "<one-sentence what was done>. VERIFY: <what ran and what happened>"
 ```
 Mirror to TaskUpdate (set the matching task to completed).
 
