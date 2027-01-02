@@ -13,10 +13,9 @@
 // note records an event with no counterpart in beads.
 //
 // Deliberately CONSERVATIVE. It suppresses only when failure is positively
-// visible, and emits whenever the outcome cannot be determined. The mirror is
-// already under-firing (cp-na6c measured it at 46%), so wrongly dropping a REAL
-// event would deepen the exact problem these hooks exist to solve. Silence is
-// only correct when we can see the command failed.
+// visible, and emits whenever the outcome cannot be determined. Dropping a
+// REAL event leaves the session note and active issue wrong. Silence is only
+// correct when we can see the command failed.
 
 // bd prints a check mark on every successful mutation:
 //   ✓ Created issue: cp-abc — title

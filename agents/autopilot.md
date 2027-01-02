@@ -5,7 +5,7 @@ description: >
   Use when the user says "autopilot", "drain the queue", "work the backlog",
   "autonomous mode", "go through ready tasks", or asks for hands-off batch work.
   CLI-only (no MCP). Stops on empty queue, failed claim, or 3 consecutive failures.
-tools: Bash, Read, Glob, Grep, Edit, Write, TaskCreate, TaskUpdate
+tools: Bash, Read, Glob, Grep, Edit, Write
 model: inherit
 color: blue
 ---
@@ -74,9 +74,6 @@ Author the missing Design / Acceptance from the issue, its PRD and the codebase 
 written honestly from what exists, skip the issue, note `needs owner input` on it
 (`bd update <id> --append-notes "..."`), and pick the next ready issue. Never set
 `BRAYNEE_CLAIM_GATE=off` to get past it.
-
-Mirror to TaskCreate immediately (the braynee `beads-todo-reminder` hook will
-also fire a reminder — respect it).
 
 ### 3. Read full context
 ```bash
@@ -187,7 +184,6 @@ If yes:
 ```bash
 bd close <id> --reason "<one-sentence what was done>. VERIFY: <what ran and what happened>"
 ```
-Mirror to TaskUpdate (set the matching task to completed).
 
 If the work is genuinely blocked (waiting on a human decision, missing
 credential, upstream dependency), mark it:

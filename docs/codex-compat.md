@@ -97,7 +97,7 @@ exit 2. All 21 skills appear in `codex debug prompt-input`.
 | Push-to-main guard, beads claim/close gates, commit-format check | **Full** | PreToolUse on `Bash`, exit 2 |
 | bd actor signing (`beads-actor-sign`) | **Full** | via `updatedInput` |
 | Session-start context (work surface, beads init, Obsidian) | **Full** | plain stdout becomes context |
-| Memory reminder, beads todo reminder | **Full** | |
+| Memory reminder | **Full** | |
 | Pre/PostCompact reinjection | **Full** | Codex has both events |
 | Stop checks | **Full** | |
 | `Executed-By:` commit trailer | **Degraded** | needs `BD_ACTOR` in the shell; Codex has no `CLAUDE_ENV_FILE`, so `beads-commit-actor` skips. Export `BD_ACTOR=codex` yourself |
@@ -105,7 +105,7 @@ exit 2. All 21 skills appear in `codex debug prompt-input`.
 | Agents (`agents/*.md`) | **None** | the Codex plugin manifest has no agents field; use the skills, or the playbook text directly |
 | Slash commands (`commands/`) | **None** | not imported from a local marketplace |
 | Statusline | **None** | |
-| TaskCreated/TaskCompleted, Notification, FileChanged, CwdChanged, ConfigChange, DirectoryAdded, StopFailure hooks | **None** | no Codex event |
+| Notification, FileChanged, CwdChanged, ConfigChange, DirectoryAdded, StopFailure hooks | **None** | no Codex event |
 | Instructions file | Codex reads `AGENTS.override.md`, then `AGENTS.md`, from the project root down to the cwd, plus `~/.codex/AGENTS.md`. Extra names via `project_doc_fallback_filenames`; size capped by `project_doc_max_bytes`; skipped in untrusted projects (`core/src/agents_md.rs:44-51,375`) | Claude Code reads `CLAUDE.md` |
 
 ## Re-verifying

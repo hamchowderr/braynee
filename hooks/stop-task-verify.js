@@ -8,9 +8,6 @@
 //
 // Never hard-blocks (exit 0 always). Surfaces discrepancies via systemMessage
 // so Claude can prompt the user to wrap up before stopping.
-//
-// Note: this is the Stop-event hook. The TaskCompleted event has its own
-// hook at hooks/task-completed-check.js — different file, different event.
 
 const { execSync } = require('child_process');
 const fs = require('fs');

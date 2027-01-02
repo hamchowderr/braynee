@@ -51,8 +51,6 @@ try {
     tool_response: { stdout: '', output: '' },
   });
   const CASES = [
-    ['beads-todo-reminder.js', bash('bd create --title="a healthy issue"')],
-    ['beads-todo-reminder.js', bash('ls -la')],
     ['beads-status-sync.js', bash('git status')],
     ['beads-dashboard-refresh.js', bash('bd ready')],
     ['check-no-main-push.js', bash('git push origin feature/x')],
@@ -62,8 +60,6 @@ try {
     ['braynee-heartbeat.js', { cwd: proj, session_id: 'yg1o-session' }],
     ['statusline-state.js', { cwd: proj, session_id: 'yg1o-session' }],
     ['session-note-nudge.js', { cwd: proj, session_id: 'yg1o-session', tool_name: 'Read' }],
-    ['task-created-check.js', { cwd: proj, session_id: 'yg1o-session', task_title: 'a healthy task' }],
-    ['task-completed-check.js', { cwd: proj, session_id: 'yg1o-session', task_id: 't1', task_title: 'a healthy task' }],
     ['stop-task-verify.js', { cwd: proj, session_id: 'yg1o-session' }],
     ['beads-work-surface.js', { cwd: proj, session_id: 'yg1o-session' }],
     ['post-compact.js', { cwd: proj, session_id: 'yg1o-session' }],

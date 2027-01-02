@@ -5,7 +5,7 @@
 // no coverage of that surface at all.
 //
 // Scope, stated precisely because the three are easy to conflate:
-//   - CC's task list          -> TaskCreated / TaskCompleted (task-*-check.js)
+//   - CC's task list          -> not covered: beads is the tracker
 //   - `claude agents` sessions -> THIS hook
 //   - in-session Agent-tool subagents -> neither; not covered by any of them
 //
@@ -21,8 +21,7 @@
 // cp-068/HD-4.1: a plain stdout write from a non-UserPromptSubmit hook is NOT
 // added to Claude's context — the channel is hookSpecificOutput.additionalContext,
 // and the text must be FACTUAL (not imperative) or it trips prompt-injection
-// defenses and is shown to the user instead of acted on. Mirrors
-// task-completed-check.js.
+// defenses and is shown to the user instead of acted on.
 'use strict';
 
 const path = require('path');

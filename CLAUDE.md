@@ -11,8 +11,7 @@ The Claude Code hook `if` field (permission-rule syntax like
 not be used. Verified live on 2026-05-24 (cp-068):
 
 - **CC 2.1.143**: any `if`-bearing hook **never fires** — even a single-pattern
-  `"if": "Bash(bd *)"`. This silently broke the three-way task mirror
-  (`beads-todo-reminder` never emitted its reminder) and would disable the
+  `"if": "Bash(bd *)"`. This silently broke the beads hooks and would disable the
   no-push-to-main guard.
 - **Older CC**: the `if` field is **ignored**, so the hook fires on *every* Bash
   command (and duplicated registrations fire N times).
@@ -20,8 +19,8 @@ not be used. Verified live on 2026-05-24 (cp-068):
 **Rule:** register Bash hooks with only `"matcher": "Bash"` (no `if`) and gate
 inside the hook's JS — match the command with a regex and `process.exit(0)` early
 on a non-match, before any side effect. Every gated hook here already does this
-(`beads-todo-reminder`, `beads-status-sync`, `commit-cadence-nudge`,
-`beads-claim-to-branch`, `beads-dashboard-refresh`,
+(`beads-status-sync`, `commit-cadence-nudge`, `beads-claim-to-branch`,
+`beads-dashboard-refresh`,
 `check-no-main-push`, `branch-name-check`).
 
 ## Testing hooks — two layers

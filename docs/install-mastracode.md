@@ -85,7 +85,7 @@ Both hosts can be installed at once; neither changes the other's files.
 - **Hooks** are separate files (`~/.claude/settings.json` plugin hooks vs
   `~/.mastracode/hooks.json`), so wiring one host never fires the other.
 - **The Claude Code-only parts** (statusline, `SessionStart` context injection,
-  PreCompact/PostCompact, TaskCreated/TaskCompleted) have no Mastra Code event
+  PreCompact/PostCompact) have no Mastra Code event
   or cannot inject context there; they simply don't run.
 
 ## 4. Check it

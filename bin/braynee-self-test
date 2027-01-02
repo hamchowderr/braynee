@@ -385,7 +385,7 @@ for (const tf of testFiles) {
 // every beads Bash hook now registers WITHOUT `if` and MUST self-gate in JS.
 // Step 4 only proves "doesn't crash"; these assertions prove the gate actually
 // works — emit on a matching command, stay SILENT on a non-matching one. A
-// regression here is exactly the bug class that silently broke the task mirror.
+// regression here is exactly the bug class that silently broke the beads hooks.
 log('\n=== 8. Gated-hook output assertions ===');
 
 // Temp cwd containing a .beads marker so the `.beads` existsSync gate passes
@@ -410,28 +410,21 @@ function assertGate(label, cond) {
   else { results.gating.fail++; results.gating.errors.push({ test: label }); log(`  FAIL: ${label}`); }
 }
 
-// beads-todo-reminder.js — the mirror-critical, side-effect-free hook. Must emit
-// hookSpecificOutput.additionalContext for each bd state-change, silence otherwise.
+// Claude's todo list is for throwaway checklists, so no hook may tell the model
+// to copy beads issues into it (cp-5q6n).
 {
-  const create = runHook('beads-todo-reminder.js', 'bd create --title="Gate test"',
-    { stdout: '✓ Created issue: tt-1 — Gate test\n' });
-  assertGate('beads-todo-reminder emits on `bd create` (additionalContext + id)',
-    create.out.includes('additionalContext') && create.out.includes('tt-1'));
-
-  const claim = runHook('beads-todo-reminder.js', 'bd update tt-1 --claim');
-  assertGate('beads-todo-reminder emits on `bd update --claim` (in_progress)',
-    claim.out.includes('additionalContext') && /in_progress/.test(claim.out));
-
-  const close = runHook('beads-todo-reminder.js', 'bd close tt-1');
-  assertGate('beads-todo-reminder emits on `bd close` (closed)',
-    close.out.includes('additionalContext') && /closed/.test(close.out));
-
-  const noise = runHook('beads-todo-reminder.js', 'echo hello world');
-  assertGate('beads-todo-reminder stays SILENT on a non-bd command',
-    noise.out.trim() === '' && (noise.status === 0 || noise.status === 2));
+  const events = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'hooks', 'hooks.json'), 'utf8')).hooks;
+  assertGate('no hook runs on TaskCreated or TaskCompleted', !events.TaskCreated && !events.TaskCompleted);
+  const MIRROR_RE = /todo list|TodoWrite|TaskCreate\b|TaskUpdate\b/i;
+  const offenders = [
+    ...fs.readdirSync(path.join(PLUGIN_ROOT, 'hooks')).filter((f) => f.endsWith('.js') && !f.endsWith('.test.js')).map((f) => `hooks/${f}`),
+    'agents/autopilot.md',
+  ].filter((f) => MIRROR_RE.test(fs.readFileSync(path.join(PLUGIN_ROOT, f), 'utf8')));
+  assertGate(`no hook or autopilot step mirrors beads into the todo list${offenders.length ? `: ${offenders.join(', ')}` : ''}`,
+    offenders.length === 0);
 }
 
-// The remaining gated Bash hooks side-effect on a match (branches, session
+// The gated Bash hooks side-effect on a match (branches, session
 // notes), so only assert the property we now depend on: a non-matching
 // command produces no stdout and a clean exit (the self-gate fires first).
 for (const h of ['commit-cadence-nudge.js', 'beads-claim-to-branch.js',
@@ -1256,7 +1249,7 @@ log(`  ${results.ownerdata.ok} passed | ${results.ownerdata.fail} failed`);
 //
 // Also guards this repo's cardinal rule: the hooks.json `if` field is
 // version-unreliable (on CC 2.1.143 an if-bearing hook NEVER fires, which
-// silently broke the task mirror; older CC ignores `if` and fires on every
+// silently broke the beads hooks; older CC ignores `if` and fires on every
 // command). Hooks must self-gate in JS instead. Nothing asserted this before.
 log('\n=== 14. hooks.json policy (timeouts + no `if`) ===');
 results.hookpolicy = { ok: 0, fail: 0, errors: [] };

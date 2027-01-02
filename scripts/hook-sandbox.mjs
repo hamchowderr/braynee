@@ -92,15 +92,15 @@ LAUNCH a live CC session against the source plugin (no cache, no restart):
 
 INSIDE that session, exercise the gated hooks with REAL commands:
 
-  bd create --title="sandbox fire test" --acceptance="mirror reminder fires"   # expect: BEADS-TODO-MIRROR reminder reaches the model
-  bd update <id> --claim                      # expect: "now in_progress" reminder
-  bd close <id>                               # expect: "now closed" reminder
-  echo hi                                     # expect: NO reminder (gate stays silent)
+  bd create --title="sandbox fire test" --acceptance="hooks fire"   # expect: accepted
+  bd update <id> --claim                      # expect: the issue in ~/.claude/beads-active-issue.json
+  bd close <id>                               # expect: BLOCKED (close gate wants a VERIFY line)
+  echo hi                                     # expect: nothing (gates stay silent)
   git push                                    # expect: BLOCKED (no main push) / branch-name note
 
 VERIFY firing (run from any shell, outside the session):
 
-  1. hook fired   ->  grep '\\[' ${q(log)}   # look for beads-todo-reminder lines at your timestamps
+  1. hook fired   ->  grep '\\[' ${q(log)}   # look for your hook at your timestamps
   2. model saw it ->  read ${q(debugFile)}   # the additionalContext should appear in the tool_result the model received
 
 CLEANUP when done:  delete ${q(dir)}
