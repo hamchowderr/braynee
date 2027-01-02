@@ -440,7 +440,31 @@ def iter_weeks(start_monday: date, end_monday: date):
 # Channel adapters
 # ---------------------------------------------------------------------------
 
-PROTONMAIL_CLI = "C:/Users/HamCh/code/protonmail-cli/dist/cli.js"
+PROTONMAIL_HELP = (
+    "email is skipped: only ProtonMail can be read so far, and protonmail-cli was "
+    "not found. For ProtonMail, run `npm install -g protonmail-cli`, or set "
+    "PROTONMAIL_CLI to its path."
+)
+
+
+def protonmail_cmd() -> list[str] | None:
+    """The command that runs protonmail-cli, or None when it is not installed.
+
+    Order: $PROTONMAIL_CLI, then PATH, then the source checkouts that
+    skills/setup/scripts/detect-env.py looks for.
+    """
+    override = os.environ.get("PROTONMAIL_CLI")
+    if override:
+        found = str(Path(override).expanduser()) if Path(override).expanduser().is_file() else shutil.which(override)
+    else:
+        found = shutil.which("protonmail-cli") or next(
+            (str(p) for p in (
+                Path.home() / ".claude/scripts/protonmail-cli/dist/cli.js",
+                Path.home() / "code/protonmail-cli/dist/cli.js",
+            ) if p.is_file()), None)
+    if not found:
+        return None
+    return ["node", found] if found.endswith(".js") else [found]
 
 
 def _run(cmd: list[str], *, input_text: str | None = None, allow_fail: bool = False) -> str:
@@ -476,8 +500,11 @@ def _run(cmd: list[str], *, input_text: str | None = None, allow_fail: bool = Fa
 
 def email_search(domain: str, since: date, before: date) -> list[dict[str, Any]]:
     """List messages from/to a given domain in [since, before)."""
+    tool = protonmail_cmd()
+    if not tool:
+        return []
     cmd = [
-        "node", PROTONMAIL_CLI, "mail", "search", domain,
+        *tool, "mail", "search", domain,
         "-m", "All Mail",
         "--since", since.strftime("%Y-%m-%d"),
         "--before", before.strftime("%Y-%m-%d"),
@@ -491,7 +518,10 @@ def email_search(domain: str, since: date, before: date) -> list[dict[str, Any]]
 
 
 def email_read_html(uid: int) -> str:
-    cmd = ["node", PROTONMAIL_CLI, "mail", "read", f"uid:{uid}", "-m", "All Mail", "--html"]
+    tool = protonmail_cmd()
+    if not tool:
+        return ""
+    cmd = [*tool, "mail", "read", f"uid:{uid}", "-m", "All Mail", "--html"]
     return _run(cmd, allow_fail=True)
 
 
@@ -1236,7 +1266,10 @@ def _sync_one_week(
     email_threads: list[dict[str, Any]] = []
     slack_threads: list[dict[str, Any]] = []
 
-    if email_domains:
+    if email_domains and not protonmail_cmd():
+        # Left out of channel_kinds, so the rollup does not claim to cover email.
+        print(f"  [warn] {PROTONMAIL_HELP}", file=sys.stderr)
+    elif email_domains:
         channel_kinds.append("email")
         print(f"  fetching email for domains: {email_domains} …", file=sys.stderr)
         email_threads = fetch_email_threads_for_week(email_domains, monday, sunday)
