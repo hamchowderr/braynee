@@ -174,7 +174,11 @@ function withBd(body, fn) {
   const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
   env[key] = bin + path.delimiter + env[key];
   try { fn({ repo, env, key, calls: () => (fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8') : '') }); }
-  finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+  finally {
+    // On Windows a stand-in that outlives its shell still holds the folder it runs
+    // in. That is about this test's temp folder, not about the hook.
+    try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* left for the system's temp cleanup */ }
+  }
 }
 const runHook = (repo, env) => spawnSync(process.execPath, [path.join(__dirname, 'beads-server-heal.js')],
   { encoding: 'utf8', env, input: JSON.stringify({ cwd: repo }), timeout: 30_000, windowsHide: true }).stdout;
@@ -194,10 +198,10 @@ test('a repo with a server: a broken one is reported', () => withBd(FAILS, ({ re
   assert.match(calls(), /stats[\s\S]*dolt start/);
 }));
 test('a bd cut off by the clock is late; one that fails is not', () => {
-  withBd('setTimeout(() => {}, 2500);', ({ repo, env, key }) => {
+  withBd('setTimeout(() => {}, 2500);', ({ env, key }) => {
     const before = process.env[key];
     process.env[key] = env[key];
-    try { assert.strictEqual(bd('stats', repo, 700).late, true); } finally { process.env[key] = before; }
+    try { assert.strictEqual(bd('stats', os.tmpdir(), 700).late, true); } finally { process.env[key] = before; }
   });
   assert.strictEqual(bd('no-such-command-at-all', os.tmpdir()).late, false);
 });
