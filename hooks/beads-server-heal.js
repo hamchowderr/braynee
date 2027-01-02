@@ -24,8 +24,10 @@
 //
 // ALGORITHM (silent on the happy path):
 //   1. Gate: session is a code context with a REAL initialized .beads/ (not a
-//      bare marker dir). bd on PATH. Otherwise exit 0, silent.
-//   2. Probe: `bd stats`. If it opens the DB → healthy → exit 0, silent.
+//      bare marker dir). bd on PATH. The database is not a local file: those have
+//      no server. Otherwise exit 0, silent.
+//   2. Probe: `bd stats`. If it opens the DB → healthy → exit 0, silent. If it
+//      does not answer in time → slow, not dead → exit 0, nothing touched.
 //   3. Heal attempt 1: `bd dolt start`. If it starts and the re-probe passes →
 //      the server was simply DOWN (port free) → report & exit.
 //   4. Heal attempt 2 (only if start failed with "port in use by another
@@ -36,7 +38,8 @@
 //      re-probe.
 //   5. If still broken → emit a diagnostic block so Claude can surface it.
 //
-// SAFETY: a process is killed ONLY when all hold — (a) our DB probe failed,
+// SAFETY: a process is killed ONLY when all hold — (a) our DB probe failed
+// with an error (a probe that ran out of time proves nothing, cp-aek8.19),
 // (b) `bd dolt start` failed specifically with bd's "another project's dolt
 // server (PID N)" message, and (c) the PID resolves to a dolt process. An
 // unrelated app on the port is never touched.
@@ -128,14 +131,16 @@ function defaultRunner(cmd, args) {
 
 // ── Runtime-only helpers ─────────────────────────────────────────────────────
 
-function bd(argStr, cwd) {
+// `late`: bd did not finish in time. On a busy computer that says nothing about the
+// server, so it is never a reason to start, stop or report one (cp-aek8.19).
+function bd(argStr, cwd, timeout = 30_000) {
   try {
     const out = execSync(`bd ${argStr}`, {
-      cwd, encoding: 'utf8', timeout: 30_000, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
+      cwd, encoding: 'utf8', timeout, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
     });
     return { ok: true, out: out || '', err: '' };
   } catch (e) {
-    return { ok: false, out: e.stdout ? e.stdout.toString() : '', err: e.stderr ? e.stderr.toString() : (e.message || '') };
+    return { ok: false, late: e.code === 'ETIMEDOUT', out: e.stdout ? e.stdout.toString() : '', err: e.stderr ? e.stderr.toString() : (e.message || '') };
   }
 }
 
@@ -155,11 +160,11 @@ function beadsLooksInitialized(beadsRoot) {
   return false;
 }
 
-function probeHealthy(cwd) {
+function probeHealthy(cwd, run) {
   // `bd stats` opens the database: it succeeds when the server serves our DB,
   // and fails with `database "<prefix>" not found` (server up, wrong DB) or a
   // connection error (server down). Either failure means "unhealthy".
-  return bd('stats', cwd);
+  return run('stats', cwd);
 }
 
 function clearStaleLocks(beadsRoot) {
@@ -217,7 +222,7 @@ function configuredPort(beadsRoot) {
 // clean "in use by another" message (the recurring cp-6j5 failure).
 // SAFETY: still triple-gated — we only kill a process that (a) listens on OUR
 // configured port, (b) is confirmed a dolt process, while (c) our DB probe failed.
-function reclaimPort(cwd, port, pidHint) {
+function reclaimPort(cwd, port, pidHint, run) {
   if (!port) return false;
   const pid = pidHint || pidOnPort(port);
   if (!pid || !pidLooksLikeDolt(pid)) {
@@ -228,22 +233,32 @@ function reclaimPort(cwd, port, pidHint) {
   log.warn(HOOK, `reclaim port ${port}: kill wedged dolt PID ${pid}: ${killed ? 'ok' : 'FAILED'}`);
   if (!killed) return false;
   clearStaleLocks(cwd);
-  const start = bd('dolt start', cwd);
-  return start.ok && probeHealthy(cwd).ok;
+  const start = run('dolt start', cwd);
+  if (!start.ok) return false;
+  const probe = probeHealthy(cwd, run);
+  return probe.ok || probe.late;
 }
 
-function heal(cwd) {
-  // 1. Already healthy? Silent.
-  if (probeHealthy(cwd).ok) {
-    log.info(HOOK, 'server healthy — nothing to do');
+function heal(cwd, run = bd) {
+  // 1. Already healthy? Silent. Slow? Also silent.
+  const probe = probeHealthy(cwd, run);
+  if (probe.ok || probe.late) {
+    log.info(HOOK, probe.ok ? 'server healthy — nothing to do' : 'bd did not answer in time — server left alone');
     return;
   }
 
   log.warn(HOOK, 'bd database unreachable — attempting heal');
 
   // 2. Attempt a plain start (covers the "server simply down, port free" case).
-  let start = bd('dolt start', cwd);
-  if (start.ok && probeHealthy(cwd).ok) {
+  const start = run('dolt start', cwd);
+  // bd itself says this database has no server; the local-file check missed it.
+  if (/not supported in embedded mode/i.test(start.err)) return;
+  const again = start.ok ? probeHealthy(cwd, run) : start;
+  if (again.late) {
+    log.info(HOOK, 'bd did not answer in time after a start — server left alone');
+    return;
+  }
+  if (again.ok) {
     log.info(HOOK, 'healed by starting the down server');
     emit(
       `# Beads server healed\n\n` +
@@ -264,7 +279,7 @@ function heal(cwd) {
   const port = info.port || configuredPort(cwd);
   if (port) {
     log.warn(HOOK, `port ${port} unhealthy (wedged/squatted, not serving our DB) — reclaiming`);
-    if (reclaimPort(cwd, port, info.pid)) {
+    if (reclaimPort(cwd, port, info.pid, run)) {
       log.info(HOOK, `healed: reclaimed wedged/squatted port ${port}, restarted server`);
       emit(
         `# Beads server healed\n\n` +
@@ -295,6 +310,7 @@ let log = { info() {}, warn() {}, error() {} };
 if (require.main === module) {
   log = require(path.join(__dirname, 'lib', 'hook-logger.js'));
   const { findBeadsRoot, sessionDir } = require(path.join(__dirname, 'lib', 'is-code-context.js'));
+  const { embeddedStateFile } = require(path.join(__dirname, 'lib', 'claim-sync.js'));
 
   let input = '';
   process.stdin.setEncoding('utf8');
@@ -310,6 +326,8 @@ if (require.main === module) {
       if (!beadsLooksInitialized(beadsRoot)) { process.exit(0); }
       if (!bdOnPath()) { process.exit(0); }
 
+      if (embeddedStateFile(beadsRoot)) { process.exit(0); } // a local file: no server to heal
+
       heal(beadsRoot);
       process.exit(0);
     } catch (e) {
@@ -319,4 +337,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseStartError, isDbNotFound, pidLooksLikeDolt, pidOnPort, beadsLooksInitialized };
+module.exports = { parseStartError, isDbNotFound, pidLooksLikeDolt, pidOnPort, beadsLooksInitialized, bd, heal };
