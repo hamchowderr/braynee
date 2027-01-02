@@ -85,7 +85,7 @@ The same self-test runs in CI on every push to main across Ubuntu, macOS, and Wi
 - User `CLAUDE.md` under 5 KB; always-on total (CLAUDE.md + rules without `paths:`) under 40 KB
 - `paths:` globs are project-relative (an absolute glob never matches)
 - No references to rule files, braynee skills or agents, or vault notes that don't exist, in your CLAUDE.md, rules, agents and braynee's shipped text
-- Repos under `BRAYNEE_PROJECTS_DIR` (default `~/code`): AGENTS.md that Claude Code skips because CLAUDE.md lacks `@AGENTS.md`, CLAUDE.md identical to AGENTS.md, CLAUDE.md copied between repos, instruction files over 5 KB
+- Repos braynee has worked in, plus any under `BRAYNEE_PROJECTS_DIR` (default `~/code`): AGENTS.md that Claude Code skips because CLAUDE.md lacks `@AGENTS.md`, CLAUDE.md identical to AGENTS.md, CLAUDE.md copied between repos, instruction files over 5 KB
 - MEMORY.md under 200 lines with entries of 150 characters or fewer; feedback memories and untyped memories naming a rule (a correction belongs in the rule's own file)
 
 **Inbox** — What's backed up or unprocessed right now?

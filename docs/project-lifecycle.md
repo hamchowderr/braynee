@@ -5,7 +5,7 @@ tracking. Hooks bind them together.
 
 ```
                         VAULT MODE                              CODE MODE
-                                                            (in ~/code/<slug>/)
+                                                            (in the project folder)
 ┌──────────────┐    ┌──────────────┐    ┌──────────────┐   ┌──────────────┐
 │  Brainstorm  │ →  │  Draft PRD   │ →  │  Seed Beads  │ → │   Build      │
 │ (Inbox/,     │    │ (PRDs/<Name> │    │ (prd-seed)   │   │ (claim/work/ │
@@ -36,10 +36,10 @@ tracking. Hooks bind them together.
 - PRD frontmatter flips `seeded: true`, records `seeded_at` + `seeded_count`
 
 ### 4. Build (code)
-- `cd ~/code/<slug>/` and start a Claude session
+- `cd` into the project's folder and start a Claude session
 - Hooks fire automatically:
   - `check-git-init` — runs `git init -b main` if missing
-  - `check-beads-init` — runs `bd init` if missing
+  - `check-beads-init` — runs `bd init` if missing (also after the first edit or commit, for a repo worked on from a parent folder)
   - `session-auto-track` — creates session note + surfaces PRD context
 - Workflow per issue: `bd update <id> --claim` → edits → test → `bd close <id> --reason "… VERIFY: <what ran and what happened>"`
 - Braynee logs bd status changes to the session note, branches on claim (if enabled), nudges to commit every 15 closed issues

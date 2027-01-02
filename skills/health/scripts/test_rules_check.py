@@ -1,5 +1,6 @@
 """Unit tests for rules_check.py. Run: python3 -m unittest discover -s skills/health/scripts -p "test_*.py"."""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -88,6 +89,23 @@ class Projects(Tmp):
         self.repo("group/deep/c")
         names = [r.name for r in rc.find_repos(self.root / "code")]
         self.assertEqual(names, ["a", "b"])
+
+    def test_known_repos_are_scanned_wherever_they_are(self):
+        self.repo("a")
+        elsewhere = self.root / "Sites" / "shop"
+        elsewhere.mkdir(parents=True)
+        listed = {"shop": elsewhere, "again": self.root / "code" / "a", "gone": self.root / "gone"}
+        for name, p in listed.items():
+            write(self.root / "claude" / "braynee-repos" / f"{name}.json", json.dumps({"path": str(p)}))
+        write(self.root / "claude" / "braynee-repos" / "torn.json", "{")
+        names = [r.name for r in rc.all_repos(self.root / "code", self.root / "claude")]
+        self.assertEqual(names, ["a", "shop"])
+
+    def test_rule_scoped_to_a_code_folder_is_reported(self):
+        c = self.root / "claude"
+        write(c / "rules" / "old.md", '---\npaths:\n  - "**/code/**"\n---\n')
+        write(c / "rules" / "new.md", '---\npaths:\n  - "**/*.ts"\n---\n')
+        self.assertEqual(rc.check_user_layer(c)["code_folder"], ["old.md"])
 
     def test_agents_skipped_identical_copies_and_budget(self):
         self.repo("imports", claude="@AGENTS.md\n", agents="# a\n")

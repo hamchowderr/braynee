@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { getProjectsDir } = require('./lib/projects-root.js');
+const { projectRepoPath } = require('./lib/projects-root.js');
 const { getVaultRoot } = require('./lib/vault-root.js');
 const CORE = require('./lib/prd-seed-core.js');
 const PRDP = require('./lib/prd-paths.js');
@@ -28,7 +28,7 @@ const name = path.basename(hub, '.md');
 const criteria = CORE.parseAcceptanceCriteria(stripFrontmatter(PRDP.prdFullText(hub, PRD_DIR)));
 
 const issues = JSON.parse(execFileSync('bd', ['list', '-l', `prd:${name}`, '--all', '-n', '0', '--json'],
-  { cwd: path.join(getProjectsDir(), CORE.parseFrontmatterValue(folder)), encoding: 'utf8', windowsHide: true }) || '[]') || [];
+  { cwd: projectRepoPath(CORE.parseFrontmatterValue(folder)), encoding: 'utf8', windowsHide: true }) || '[]') || [];
 
 const { missing, stubs, extra } = CORE.coverage(criteria, issues);
 console.log(`${name}: ${criteria.length} criteria, ${issues.length} issues`);

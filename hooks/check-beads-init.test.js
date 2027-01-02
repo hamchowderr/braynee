@@ -6,7 +6,7 @@
 // either overwrite a repo's chosen value or leave the guard off.
 
 const assert = require('assert');
-const { validationGuardValue, GUARD_VALUE } = require('./check-beads-init.js');
+const { validationGuardValue, GUARD_VALUE } = require('./lib/beads-setup.js');
 
 const tests = [];
 function test(name, fn) { tests.push({ name, fn }); }

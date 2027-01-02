@@ -7,6 +7,7 @@ every check at a temporary folder.
 """
 
 import hashlib
+import json
 import os
 import re
 from pathlib import Path
@@ -21,6 +22,9 @@ RULE_REF = re.compile(r"~/\.claude/rules/([\w.-]+\.md)")
 WIKILINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
 SKILL_REF = re.compile(r"/braynee:([\w-]+)")
 IMPORT_AGENTS = re.compile(r"^@AGENTS\.md\s*$", re.M)
+# braynee's beads and commit rules shipped with this glob, which loads them only
+# under a folder that is literally named code.
+CODE_FOLDER_GLOB = "**/code/**"
 ABSOLUTE_GLOB = re.compile(r"^(?:/|~|[A-Za-z]:[\\/])")
 
 
@@ -70,7 +74,7 @@ def is_link(p: Path) -> bool:
 
 def check_user_layer(claude_dir: Path) -> dict:
     """Size of the user CLAUDE.md, always-on total, and absolute paths: globs."""
-    out = {"claude_md_bytes": 0, "always_on_bytes": 0, "unscoped": [], "absolute_globs": []}
+    out = {"claude_md_bytes": 0, "always_on_bytes": 0, "unscoped": [], "absolute_globs": [], "code_folder": []}
     cm = claude_dir / "CLAUDE.md"
     if cm.exists():
         out["claude_md_bytes"] = cm.stat().st_size
@@ -82,6 +86,8 @@ def check_user_layer(claude_dir: Path) -> dict:
         if not globs:
             out["unscoped"].append(rule.name)
             out["always_on_bytes"] += rule.stat().st_size
+        if CODE_FOLDER_GLOB in globs:
+            out["code_folder"].append(rule.name)
         for g in globs:
             if ABSOLUTE_GLOB.match(g):
                 out["absolute_globs"].append(f"{rule.name}: {g}")
@@ -170,6 +176,24 @@ def find_repos(projects_dir: Path, depth: int = 2) -> list[Path]:
     return repos
 
 
+def known_repos(claude_dir: Path) -> list[Path]:
+    """Repos braynee has worked in, wherever they are (written by hooks/lib/code-repos.js)."""
+    repos = []
+    for f in sorted((claude_dir / "braynee-repos").glob("*.json")):
+        try:
+            p = Path(json.loads(read(f))["path"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        if p.is_dir():
+            repos.append(p)
+    return repos
+
+
+def all_repos(projects_dir: Path, claude_dir: Path) -> list[Path]:
+    """Repos under the projects folder plus the known ones, each once."""
+    return list({r.resolve(): r for r in [*find_repos(projects_dir), *known_repos(claude_dir)]}.values())
+
+
 def check_projects(repos: list[Path]) -> dict:
     out = {"repos": len(repos), "agents_skipped": [], "identical_pair": [], "over_budget": [], "copies": []}
     by_hash: dict[str, list[str]] = {}
@@ -244,6 +268,9 @@ def report(ok, warn, claude_dir: Path, vault: Path | None, projects_dir: Path,
              f"(globs match relative to the session's project root): {_examples(u['absolute_globs'], n)}")
     else:
         ok("paths: globs are all project-relative")
+    if u["code_folder"]:
+        warn(f"{len(u['code_folder'])} rules load only under a folder named code: {_examples(u['code_folder'], n)} "
+             f"(fix: settings-writer.py rules --yes)")
 
     user_files = [claude_dir / "CLAUDE.md", *sorted((claude_dir / "rules").glob("*.md")),
                   *sorted((claude_dir / "agents").glob("*.md"))]
@@ -265,10 +292,10 @@ def report(ok, warn, claude_dir: Path, vault: Path | None, projects_dir: Path,
         else:
             ok(f"No {what}")
 
-    repos = find_repos(projects_dir)
+    repos = all_repos(projects_dir, claude_dir)
     p = check_projects(repos)
     if not repos:
-        ok(f"No git repos under {projects_dir} (set BRAYNEE_PROJECTS_DIR to scan elsewhere)")
+        ok(f"No git repos under {projects_dir}, and braynee has not worked in one elsewhere")
     else:
         if p["agents_skipped"]:
             warn(f"{len(p['agents_skipped'])} of {p['repos']} repos have AGENTS.md that Claude Code skips "

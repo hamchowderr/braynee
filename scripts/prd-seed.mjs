@@ -23,7 +23,7 @@ import { execSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { getProjectsDir, isProjectsDirConfigured } = require('./lib/projects-root.js');
+const { getProjectsDir, isProjectsDirConfigured, projectRepoPath } = require('./lib/projects-root.js');
 const { getVaultRoot } = require('./lib/vault-root.js');
 // cp-9f2.3/.4: pure parse + DoD + dependency-edge logic (unit-tested in
 // scripts/lib/prd-seed-core.test.js via bin/braynee-self-test §7).
@@ -185,7 +185,7 @@ if (!approval.ok && !dryRun) {
 }
 if (!approval.ok) console.log(`[dry-run] Not approved yet (${approval.reason}): a real seed would refuse.`);
 
-const repoDir = path.join(CODE_DIR, fm.folder);
+const repoDir = projectRepoPath(fm.folder);
 if (!fs.existsSync(repoDir)) {
   console.error(`Target repo not found: ${repoDir}`);
   if (!isProjectsDirConfigured()) {

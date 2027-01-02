@@ -1075,9 +1075,9 @@ function assertHealth(label, cond) {
     /GUARD_ON = \("warn", "error"\)/.test(hp) && !/"warn", "error", "strict"/.test(hp));
 
   // A fresh bd init gets the guard on, set to error.
-  const cbi = fs.readFileSync(path.join(PLUGIN_ROOT, 'hooks', 'check-beads-init.js'), 'utf8');
-  assertHealth('check-beads-init turns validation.on-create on at init, as error',
-    /GUARD_VALUE = 'error'/.test(cbi) && /ensureValidationGuard\(codeRoot\)/.test(cbi));
+  const cbi = fs.readFileSync(path.join(PLUGIN_ROOT, 'hooks', 'lib', 'beads-setup.js'), 'utf8');
+  assertHealth('beads-setup turns validation.on-create on at init, as error',
+    /GUARD_VALUE = 'error'/.test(cbi) && /ensureValidationGuard\(repo\)/.test(cbi));
 
   // cp-ccsh.4 / B3: the MEMORY.md tripwire once recommended "run /health or
   // trigger a memory resync" — /braynee:health does not resync, and pre-cp-ccsh.2

@@ -22,7 +22,7 @@ import os from 'node:os';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { getProjectsDir, isProjectsDirConfigured } = require('./lib/projects-root.js');
+const { isProjectsDirConfigured, projectRepoPath } = require('./lib/projects-root.js');
 const { getVaultRoot } = require('./lib/vault-root.js');
 // cp-s4uw: shared PRD path resolution — one definition of "a PRD" for seed+audit.
 const PRDP = require('./lib/prd-paths.js');
@@ -30,8 +30,6 @@ const PRDP = require('./lib/prd-paths.js');
 const VAULT = process.argv.includes('--vault')
   ? process.argv[process.argv.indexOf('--vault') + 1]
   : getVaultRoot();
-// Projects root: BRAYNEE_PROJECTS_DIR > BEADS_CODE_DIR > ~/code (back-compat).
-const CODE_DIR = getProjectsDir();
 const PRD_DIR = path.join(VAULT, '2. Areas', 'Product Manager', 'PRDs');
 const PROJECTS_DIR = path.join(VAULT, '1. Projects');
 const ARCHIVED_PROJECTS_DIR = path.join(VAULT, '4. Archives', 'Projects');
@@ -108,11 +106,11 @@ function audit(file) {
   if (!fm.project) issues.push('project missing');
   else if (!projectFileExists(fm.project)) issues.push(`project backlink does not resolve: ${fm.project}`);
   if (!fm.folder) issues.push('folder missing');
-  else if (!fs.existsSync(path.join(CODE_DIR, fm.folder))) {
+  else if (!fs.existsSync(projectRepoPath(fm.folder))) {
     const hint = isProjectsDirConfigured()
       ? ''
       : ' (set BRAYNEE_PROJECTS_DIR if your repos are not under ~/code)';
-    warnings.push(`folder "${fm.folder}" not found at ${path.join(CODE_DIR, fm.folder)} (PRD may predate the build)${hint}`);
+    warnings.push(`folder "${fm.folder}" not found at ${projectRepoPath(fm.folder)} (PRD may predate the build)${hint}`);
   }
   if (!VALID_STATUS.has(fm.status)) issues.push(`status invalid (got "${fm.status ?? 'missing'}", expected one of ${[...VALID_STATUS].join('|')})`);
   if (fm.build_status && !VALID_BUILD.has(fm.build_status)) issues.push(`build_status invalid (got "${fm.build_status}")`);

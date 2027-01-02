@@ -369,6 +369,17 @@
         ]
       },
       {
+        "matcher": "Write|Edit|NotebookEdit|Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/check-beads-init.js\"",
+            "timeout": 180,
+            "async": true
+          }
+        ]
+      },
+      {
         "matcher": "Write|Edit|Bash|PowerShell",
         "hooks": [
           {
