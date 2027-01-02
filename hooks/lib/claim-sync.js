@@ -195,6 +195,40 @@ function unconfirmedMessage(remote, tokens) {
     `It is yours if metadata.${TOKEN_KEY} is ${tokens.own}. If there is no ${TOKEN_KEY}, run \`bd update <id> --set-metadata ${TOKEN_KEY}=${tokens.own}\`. Otherwise pick another issue.`;
 }
 
+// ── One session at a time ────────────────────────────────────────────────────
+
+// Reading who holds an issue and writing this session's token are two bd calls.
+// Sessions doing both at the same instant each read "nobody" and the last write
+// won, so two of three were told they hold it (2027-01-02). The turn is a file per
+// issue, in the temp folder: sessions that share a database share a machine, and
+// those that don't are sorted out by the push.
+const TURN_STALE_MS = 20_000; // longer than a hook may run, so its owner is gone
+const turnFile = (id) => path.join(os.tmpdir(), `braynee-claim-turn-${hash(id)}.lock`);
+
+function takeTurn(file, token) {
+  try { fs.writeFileSync(file, token, { flag: 'wx' }); return true; } catch { /* someone's turn */ }
+  try { if (Date.now() - fs.statSync(file).mtimeMs > TURN_STALE_MS) fs.unlinkSync(file); } catch { /* just ended */ }
+  return false;
+}
+
+/** Run `fn` while no other session on this machine is settling the same issues.
+ *  Returns null, without running it, when the turn did not come in time. */
+async function inTurn(ids, tokens, budget, fn) {
+  const held = [];
+  try {
+    for (const file of [...new Set(ids)].sort().map(turnFile)) { // one order, so two sessions never wait on each other
+      while (!takeTurn(file, tokens.own)) {
+        if (budget.exhausted()) return null;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      held.push(file);
+    }
+    return await fn();
+  } finally {
+    for (const file of held) try { fs.unlinkSync(file); } catch { /* already gone */ }
+  }
+}
+
 // ── What the gate saw, handed to the hook that runs after the claim ──────────
 
 const noteFile = (tokens) => path.join(os.tmpdir(), `braynee-claim-${tokens.own}.json`);
@@ -211,4 +245,4 @@ function takeNote(tokens, commandMs = 0) {
   } catch { return {}; }
 }
 
-module.exports = { TOKEN_KEY, BUDGET_MS, tokensFor, tokenOf, heldByOthers, lostTo, heldMessage, lostMessage, unconfirmedMessage, bd, read, remoteFromFile, remoteState, show, pull, saveNote, takeNote };
+module.exports = { TOKEN_KEY, BUDGET_MS, tokensFor, tokenOf, heldByOthers, lostTo, heldMessage, lostMessage, unconfirmedMessage, bd, read, inTurn, turnFile, remoteFromFile, remoteState, show, pull, saveNote, takeNote };
