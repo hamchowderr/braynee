@@ -10,7 +10,7 @@
       "name": "braynee",
       "source": "./",
       "description": "Braynee tracks every piece of agent work in beads and keeps your second brain (an Obsidian vault) current with everything else, using command-line tools any agent harness can run. Includes workflow recipes, vault upkeep, search and guards. Fully supported on Claude Code (≥ 2.1.128; ≥ 2.1.214 recommended, where a hook exiting 2 blocks reliably); docs/ lists what runs on other agent tools.",
-      "version": "2.3.3",
+      "version": "2.4.0",
       "author": {
         "name": "Otaku Solutions"
       },
