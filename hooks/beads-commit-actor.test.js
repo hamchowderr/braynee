@@ -70,6 +70,12 @@ fs.writeFileSync(envFile, '');
 runHook({ MASTRA_HOOK_EVENT: 'SessionStart' });
 eq('non-Claude-Code host writes nothing', fs.readFileSync(envFile, 'utf8'), '');
 
+// Starting node took this hook up to 5.1 s with three sessions opening at once on
+// Windows, and a hook that Claude Code stops sets nothing (cp-aek8.18).
+const entry = JSON.parse(fs.readFileSync(path.join(__dirname, 'hooks.json'), 'utf8')).hooks.SessionStart
+  .flatMap((g) => g.hooks).find((h) => (h.args || []).some((x) => x.endsWith('beads-commit-actor.js')));
+eq('the hook has time to start on a busy computer', entry.timeout >= 15, true);
+
 // ── end to end: bd's prepare-commit-msg + the env file ──────────────────────
 const haveBd = spawnSync('bd', ['version'], { encoding: 'utf8' }).status === 0;
 const haveSh = process.platform !== 'win32' && spawnSync('sh', ['-c', 'true']).status === 0;
