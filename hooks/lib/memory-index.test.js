@@ -23,6 +23,8 @@ const {
   MAX_DESC_LEN,
   MAX_LINE_LEN,
   MIN_DESC_BUDGET,
+  MAX_INDEX_BYTES,
+  syncMemoryIndex,
 } = require('./memory-index.js');
 
 let pass = 0, fail = 0;
@@ -247,6 +249,40 @@ try {
        bytes < CAP_BYTES);
   } finally {
     fs.rmSync(sandbox3, { recursive: true, force: true });
+  }
+}
+
+// ── a hand-shortened index survives a rebuild (cp-th9i) ─────────────────────
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'th9i-'));
+  const index = path.join(dir, 'MEMORY.md');
+  const read = () => fs.readFileSync(index, 'utf8');
+  const note = (file, desc) => fs.writeFileSync(path.join(dir, file),
+    `---\nname: ${file.replace(/\.md$/, '')}\ndescription: ${desc}\ntype: feedback\n---\n\nbody\n`);
+  const settings = { autoMemoryDirectory: dir };
+  try {
+    for (let i = 0; i < 190; i++) note(`feedback_topic_note_${String(i).padStart(3, '0')}.md`, 'D'.repeat(300));
+    note('old_one.md', 'moved out');
+    note('old_two.md', 'moved out');
+    fs.writeFileSync(path.join(dir, 'ARCHIVED.md'), '# Archived\n- [Old one](./old_one.md) — done\n- [[old_two|Old two]]\n');
+    const short = '- [Deploys](feedback_topic_note_007.md) — never on Friday';
+    fs.writeFileSync(index, `# Claude Memory Index\n\n## Feedback\n${short}\n- [old](old_one.md) — moved\n`);
+
+    resyncAllMemoryNotes(settings);
+    const first = read();
+    ok('a short hand-written line is kept as written', first.split('\n').includes(short));
+    ok('files ARCHIVED.md links are not listed', !/old_one|old_two/.test(first));
+    ok('ARCHIVED.md itself is not listed as a note', !first.includes('(ARCHIVED.md)'));
+    eq('every other note has one line', (first.match(/^- \[/gm) || []).length, 190);
+    const bytes = Buffer.byteLength(first);
+    ok(`190 notes stay under 17 KB (got ${bytes})`, bytes <= MAX_INDEX_BYTES && MAX_INDEX_BYTES <= 17 * 1024);
+    resyncAllMemoryNotes(settings);
+    eq('a second rebuild changes nothing', read(), first);
+
+    eq('writing an archived note does not re-add it', syncMemoryIndex(path.join(dir, 'old_one.md'), settings).action, 'skip');
+    eq('and leaves the index alone', read(), first);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 

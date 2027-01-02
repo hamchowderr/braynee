@@ -73,12 +73,11 @@ try {
     const memDir = path.join(sandbox, 'oversize');
     fs.mkdirSync(memDir, { recursive: true });
     // Enough notes with long names that the regenerated index blows the ~25KB cap.
-    // The 100-char name is deliberate: with a 24-char filename the prefix reaches
-    // 133, past the point where the line budget can be honored, so this fixture
-    // also exercises the prefix-dominated (B1a) reporting path. At 90 chars the
-    // lines land on exactly 150 and are NOT over-long.
+    // The 130-char name is deliberate: an over-cap rebuild reduces every line to a
+    // bare link, and with a 24-char filename that link is still over MAX_LINE_LEN,
+    // so this fixture also exercises the over-long line report.
     for (let i = 0; i < 300; i++) {
-      const nm = `feedback-a-deliberately-long-memory-note-name-${String(i).padStart(3, '0')}-`.padEnd(100, 'z');
+      const nm = `feedback-a-deliberately-long-memory-note-name-${String(i).padStart(3, '0')}-`.padEnd(130, 'z');
       fs.writeFileSync(path.join(memDir, `feedback_oversize_${String(i).padStart(3, '0')}.md`),
         `---\nname: ${nm}\ndescription: ${'D'.repeat(200)}\ntype: feedback\n---\n\nbody\n`);
     }

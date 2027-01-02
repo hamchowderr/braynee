@@ -7,9 +7,7 @@
 // (matcher MEMORY.md, fires however the file changed) reuse ONE
 // implementation.
 //
-// Behavior is byte-for-byte the logic that shipped inline in
-// memory-index-sync.js; do not change the frontmatter/section regexes here
-// without updating both call sites + tests.
+// Changing the frontmatter/section regexes here affects both call sites.
 
 'use strict';
 
@@ -96,6 +94,29 @@ const MAX_DESC_LEN = 130;
 // nothing would be worse than a slightly long line.
 const MIN_DESC_BUDGET = 24;
 
+// The rebuilt index stays under this, well inside the 25KB load cap, so entries
+// added between rebuilds still load.
+const MAX_INDEX_BYTES = 17 * 1024;
+// Line lengths a rebuild tries, longest first, until the whole file fits. At 0
+// every line that is not already a bare link loses its description.
+const LINE_CAPS = [MAX_LINE_LEN, 130, 110, 90, 70, 0];
+
+/** File names ARCHIVED.md links, as [x](x.md) or [[x]]. Those stay off the index. */
+function archivedFiles(memoryDir) {
+  let text = '';
+  try { text = fs.readFileSync(path.join(memoryDir, 'ARCHIVED.md'), 'utf8'); } catch { return new Set(); }
+  const names = new Set();
+  for (const m of text.matchAll(/\]\(([^)]+?\.md)(?:#[^)]*)?\)/g)) {
+    let target = m[1];
+    try { target = decodeURIComponent(target); } catch { /* not URL-encoded */ }
+    names.add(path.posix.basename(target));
+  }
+  for (const m of text.matchAll(/\[\[([^\]|#]+)/g)) {
+    names.add(`${path.posix.basename(m[1].trim()).replace(/\.md$/, '')}.md`);
+  }
+  return names;
+}
+
 function truncateDesc(desc, max = MAX_DESC_LEN) {
   if (!desc) return '';
   const d = String(desc).trim();
@@ -118,13 +139,14 @@ function typeToSection(type) {
 // Compose the single MEMORY.md index line for a memory note from its
 // frontmatter. Shared by syncMemoryIndex (incremental) and resyncAllMemoryNotes
 // (full rebuild) so both produce byte-identical lines — never let them diverge.
-function buildIndexLine(frontmatter, filename) {
+function buildIndexLine(frontmatter, filename, maxLen = MAX_LINE_LEN) {
   const memName = (frontmatter && frontmatter.name) || filename.replace(/\.md$/, '');
   const relPath = filename;
   // Budget the description against what the prefix has already spent, so the cap
   // applies to the assembled line rather than to one of its three parts.
   const prefix = `- [${memName}](${relPath}) — `;
-  const budget = Math.max(MIN_DESC_BUDGET, MAX_LINE_LEN - prefix.length);
+  if (maxLen === 0) return `- [${memName}](${relPath})`;
+  const budget = Math.max(MIN_DESC_BUDGET, maxLen - prefix.length);
   const memDesc = truncateDesc(frontmatter && frontmatter.description, budget);
   return memDesc
     ? `${prefix}${memDesc}`
@@ -153,6 +175,8 @@ function syncMemoryIndex(memoryFilePath, settings) {
     const filename = path.basename(memoryFilePath);
     if (filename === 'MEMORY.md') return { action: 'skip', reason: 'is the index itself' };
     if (!filename.endsWith('.md')) return { action: 'skip', reason: 'not markdown' };
+
+    if (archivedFiles(memoryDir).has(filename)) return { action: 'skip', reason: 'archived' };
 
     let frontmatter = {};
     if (fs.existsSync(memoryFilePath)) {
@@ -212,14 +236,19 @@ function syncMemoryIndex(memoryFilePath, settings) {
  * MEMORY.md changes (however it changed: Edit, Bash, obsidian CLI, external
  * Obsidian, manual) the index is rebuilt so it always matches the directory.
  *
- * Frontmatter is the source of truth. The rebuild guarantees three invariants
- * that the old per-file insert/update could not (cp-1nl):
+ * An existing entry is kept as written while it fits, so a hand-shortened line
+ * survives; only missing and overlong entries come from frontmatter (cp-th9i).
+ * A note whose description changed is refreshed by syncMemoryIndex when written.
+ * The rebuild also guarantees:
  *   • one line per file — cross-section duplicate entries are eliminated
  *   • each entry sits in its `type`'s section (mis-filed entries get re-homed)
  *   • each assembled line is budgeted to MAX_LINE_LEN — name, filename and
  *     description together — so no single part can bloat the index past CC's
  *     200-line / 25KB startup-load cap (the one exception being a prefix that
  *     alone exceeds the budget; see MIN_DESC_BUDGET and B1a)
+ *   • no entry for a file that ARCHIVED.md links
+ *   • the whole file fits MAX_INDEX_BYTES: lines are shortened, then reduced to
+ *     bare links, until it does
  * Entries are sorted alphabetically within a section, so once clean the output
  * is stable: an unchanged dir regenerates byte-identical content → no write →
  * the FileChanged hook does not loop.
@@ -244,15 +273,19 @@ function resyncAllMemoryNotes(settings) {
     // Which files already had an entry (by relPath in a markdown link) — used to
     // split the change count into added (new) vs updated (pre-existing).
     const oldRelPaths = new Set();
+    const oldEntries = new Map();   // file → its line, when the line is its alone
     for (const l of oldLines) {
-      const m = l.match(/\]\(([^)]+\.md)\)/);
-      if (m) oldRelPaths.add(m[1]);
+      const links = [...l.matchAll(/\]\(([^)]+\.md)\)/g)].map(m => m[1]);
+      for (const f of links) oldRelPaths.add(f);
+      if (links.length === 1 && l.startsWith('- [') && !oldEntries.has(links[0])) oldEntries.set(links[0], l.trimEnd());
     }
 
     // Group fresh entries by section, from frontmatter.
     const bySection = {};
+    const archived = archivedFiles(memoryDir);
     for (const name of fs.readdirSync(memoryDir)) {
-      if (!name.endsWith('.md') || name === 'MEMORY.md') continue;
+      if (!name.endsWith('.md') || name === 'MEMORY.md' || archived.has(name)) continue;
+      if (name === 'ARCHIVED.md' && !oldRelPaths.has(name)) continue;   // an index, not a note
       summary.scanned++;
       let fm = {};
       try { fm = parseFrontmatter(fs.readFileSync(path.join(memoryDir, name), 'utf8')); }
@@ -260,7 +293,8 @@ function resyncAllMemoryNotes(settings) {
       const section = typeToSection(fm.type);
       (bySection[section] = bySection[section] || []).push({
         sortKey: ((fm.name || name).toLowerCase()),
-        line: buildIndexLine(fm, name),
+        kept: oldEntries.get(name),
+        build: (cap) => buildIndexLine(fm, name, cap),
       });
       if (!oldRelPaths.has(name)) summary.added++;
     }
@@ -275,15 +309,19 @@ function resyncAllMemoryNotes(settings) {
     while (preamble.length && preamble[preamble.length - 1].trim() === '') preamble.pop();
     if (preamble.length === 0) preamble.push('# Claude Memory Index');
 
-    const out = [...preamble];
-    for (const section of SECTION_ORDER) {
-      const entries = bySection[section];
-      if (!entries || entries.length === 0) continue;
-      entries.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
-      out.push('', `## ${section}`);
-      for (const e of entries) out.push(e.line);
+    for (const entries of Object.values(bySection)) entries.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
+    let out, newContent;
+    for (const cap of LINE_CAPS) {
+      out = [...preamble];
+      for (const section of SECTION_ORDER) {
+        const entries = bySection[section];
+        if (!entries) continue;
+        out.push('', `## ${section}`);
+        for (const e of entries) out.push(e.kept && e.kept.length <= cap ? e.kept : e.build(cap));
+      }
+      newContent = out.join('\n') + '\n';
+      if (Buffer.byteLength(newContent, 'utf8') <= MAX_INDEX_BYTES) break;
     }
-    const newContent = out.join('\n') + '\n';
 
     if (newContent !== oldContent) {
       summary.updated = summary.scanned - summary.added;
@@ -328,4 +366,5 @@ module.exports = {
   MAX_DESC_LEN,
   MAX_LINE_LEN,
   MIN_DESC_BUDGET,
+  MAX_INDEX_BYTES,
 };
