@@ -24,7 +24,7 @@ python3 {baseDir}/scripts/health.py setup
 # Verify live integrations are reachable
 python3 {baseDir}/scripts/health.py connections
 
-# Beads repo health — `bd doctor` + secret/gitignore drift, plus traceability
+# Beads repo health — `bd doctor` where it is supported, plus traceability
 # hygiene (missing sections, open-but-landed, stale, create-time guard)
 python3 {baseDir}/scripts/health.py beads
 
@@ -71,10 +71,9 @@ The same self-test runs in CI on every push to main across Ubuntu, macOS, and Wi
 - ProtonMail CLI
 - QMD index
 
-**Beads** — Is the repo's issue tracker healthy, traceable, and free of committed secrets? (runs `bd doctor` in the current repo)
-- No tracked secrets — e.g. a committed `.beads/.beads-credential-key` (AES-256 key)
-- `.gitignore` carries the beads-required patterns (no drift)
-- Surfaces secret/gitignore findings loudly **before** any repo goes public
+**Beads** — Is the repo's issue tracker healthy and traceable? (runs `bd doctor` in the current repo)
+- `bd doctor` results, or "not checked" when it cannot run. It does not run on embedded databases, which are bd's default.
+- Does not scan for committed secrets. Use GitHub secret scanning or a dedicated scanner.
 - **Traceability hygiene** — issues missing required sections, implemented-but-still-open (`bd orphans`), stale issues, and the create-time validation guard (`validation.on-create`). The same checks the `beads-auditor` agent runs. The guard is the one thing this check **repairs**: when it is off (unset, `none`, or any value bd does not honour) it is set to `error`, which refuses an issue missing the sections its type needs and lets chores through. A repo that chose `warn` keeps it.
 
 **Memory** — Is Claude loaded with current context?

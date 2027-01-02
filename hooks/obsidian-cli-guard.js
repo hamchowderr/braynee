@@ -77,6 +77,7 @@ const os = require('os');
 const path = require('path');
 const log = require(path.join(__dirname, 'lib', 'hook-logger.js'));
 const payload = require(path.join(__dirname, 'lib', 'hook-payload.js'));
+const { stripHeredocBodies } = require(path.join(__dirname, 'lib', 'shell-parse.js'));
 
 const HOOK = 'obsidian-cli-guard';
 
@@ -145,12 +146,20 @@ const SUBSTITUTION = /\$\(|`|\$\{?[A-Za-z_]/;
 //   grep -rn "obsidian \|(move\|rename)" .
 // splits at the escaped pipes and leaves a fragment starting with `obsidian`,
 // which then blocks an ordinary grep. Found 2026-09-07 by tripping it.
-function splitSegments(cmd) {
+//
+// In Bash a backslash escapes the next character, so `\"` inside a double-quoted
+// script does not end the quote. PowerShell has no backslash escape, and a
+// quoted path there may end in one, so this applies to Bash only.
+function splitSegments(cmd, tool) {
   const out = [];
   let cur = '', quote = null;
   const s = String(cmd);
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
+    if (c === '\\' && tool === 'Bash' && quote !== "'" && i + 1 < s.length) {
+      cur += c + s[++i];
+      continue;
+    }
     if (quote) {
       cur += c;
       if (c === quote) quote = null;
@@ -166,9 +175,12 @@ function splitSegments(cmd) {
   return out;
 }
 
-function obsidianSegments(cmd) {
+function obsidianSegments(cmd, tool) {
   const found = [];
-  for (const segment of splitSegments(cmd)) {
+  // A heredoc body is data, not commands: a markdown table row `| Obsidian | x |`
+  // inside one runs nothing (cp-qby0).
+  const code = tool === 'Bash' ? stripHeredocBodies(cmd) : cmd;
+  for (const segment of splitSegments(code, tool)) {
     const toks = tokenize(segment.trim());
     if (!toks.length) continue;
     let i = 0;
@@ -212,7 +224,7 @@ function isBareObsidian(tok) {
 
 // Returns null (allow) or { rule, detail } describing why it is blocked.
 function blockReason(cmd, tool) {
-  for (const { text, toks } of obsidianSegments(cmd)) {
+  for (const { text, toks } of obsidianSegments(cmd, tool)) {
     // (6) Windows + Bash only: bare `obsidian` loses ALL stdout. Checked first —
     // it makes every other failure here undiagnosable. Gated on win32 because the
     // two-binary split IS the Windows packaging: on macOS/Linux there is no
@@ -298,8 +310,8 @@ function blockReason(cmd, tool) {
   return null;
 }
 
-function noticeReason(cmd) {
-  for (const { toks } of obsidianSegments(cmd)) {
+function noticeReason(cmd, tool) {
+  for (const { toks } of obsidianSegments(cmd, tool)) {
     const sub = toks[1] ? String(toks[1]).toLowerCase() : '';
     const code = argValue(toks, 'code');
     if (sub === 'delete' || (code !== null && /\b(vault\.(trash|delete)|adapter\.remove)\s*\(/.test(code))) {
@@ -443,7 +455,7 @@ process.stdin.on('end', () => {
       process.stderr.write(denyMessage(reason.rule, reason.detail));
       process.exit(2);
     }
-    const notice = noticeReason(ti.command);
+    const notice = noticeReason(ti.command, tool);
     if (notice) {
       process.stdout.write(JSON.stringify({
         hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: notice },

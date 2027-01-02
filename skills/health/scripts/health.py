@@ -289,8 +289,33 @@ def cmd_connections(args, vault: Path):
         warn("QMD wrapper not found")
 
 
+def report_bd_doctor(output: str):
+    """Report what bd doctor said, and never a pass for a check that did not run.
+
+    Embedded databases, bd's default, get a "not yet supported" note instead of
+    results (cp-x7jf).
+    """
+    if re.search(r"not yet supported in\s+embedded mode", output):
+        print("  ·  bd doctor: not checked (embedded mode)")
+        return
+    m = re.search(r"(\d+)\s+passed.*?(\d+)\s+warning.*?(\d+)\s+error", output, re.S)
+    if not m:
+        warn("bd doctor: not checked (no result in its output)")
+        return
+    passed, warnings, errors = m.groups()
+    summary = f"bd doctor: {passed} passed, {warnings} warnings, {errors} errors"
+    if int(warnings) == 0 and int(errors) == 0:
+        ok(summary)
+        return
+    warn(summary)
+    lines = [l.strip() for l in output.splitlines() if "passed" not in l]
+    flagged = [l for l in lines if "✖" in l] + [l for l in lines if "⚠" in l]
+    for l in flagged[:8]:
+        print(f"        {l}")
+
+
 def cmd_beads(args, vault: Path):
-    print("Beads — Repo tracker healthy + no secrets committed?\n")
+    print("Beads — Repo tracker healthy and issues traceable?\n")
 
     if not check_tool("bd"):
         warn("Beads (bd) not found — skipping bd doctor")
@@ -302,8 +327,8 @@ def cmd_beads(args, vault: Path):
         return
 
     try:
-        # Decode as UTF-8: bd doctor's ✓/⚠/✖ markers must survive so the secret
-        # filter below matches (the default Windows codec would mangle them).
+        # Decode as UTF-8: bd doctor's ✓/⚠/✖ markers must survive to be matched
+        # (the default Windows codec would mangle them).
         r = subprocess.run(
             ["bd", "doctor"], capture_output=True, text=True,
             encoding="utf-8", errors="replace", timeout=60,
@@ -312,35 +337,10 @@ def cmd_beads(args, vault: Path):
         warn("bd doctor did not run (bd missing or timed out)")
         return
 
-    lines = ((r.stdout or "") + (r.stderr or "")).splitlines()
-
-    m = re.search(r"(\d+)\s+passed.*?(\d+)\s+warning.*?(\d+)\s+error", " ".join(lines))
-    if m:
-        print(f"  ·  bd doctor: {m.group(1)} passed, {m.group(2)} warnings, {m.group(3)} errors")
-
-    # SECURITY-CRITICAL: a committed credential key / tracked secret / gitignore drift is
-    # exactly what let .beads-credential-key get published. Surface it loudly.
-    SECRET_KEYS = ("credential", "tracked runtime", "sensitive data", "secret", "gitignore", ".env")
-    secret_hits = [
-        l.strip() for l in lines
-        if any(k in l.lower() for k in SECRET_KEYS) and ("✖" in l or "⚠" in l)
-    ]
-    if secret_hits:
-        warn("bd doctor flagged secret / gitignore drift — fix BEFORE any publish:")
-        for l in secret_hits[:8]:
-            print(f"        {l}")
-        print("        → gitignore + `git rm --cached` the file(s). See bd memory "
-              "`tracker-content-public-vs-private`.")
-    elif m and int(m.group(3)) > 0:
-        # Non-secret errors exist (e.g. repo-fingerprint) — note them, less urgent.
-        errs = [l.strip() for l in lines if "✖" in l and "passed" not in l]
-        for l in errs[:4]:
-            warn(l)
-    else:
-        ok("bd doctor: no tracked secrets, gitignore current")
+    report_bd_doctor((r.stdout or "") + (r.stderr or ""))
 
     # ── Traceability hygiene (cp-ci9.3) ──────────────────────────────────────
-    # Surface issue-QUALITY drift, not just secrets — the same checks the
+    # Surface issue-QUALITY drift — the same checks the
     # beads-auditor agent runs: missing sections, implemented-but-still-open
     # (`bd orphans`), stale, and whether the create-time validation guard is on.
     def _bd(*bd_args):
