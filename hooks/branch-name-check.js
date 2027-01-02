@@ -6,12 +6,11 @@
 const { execSync } = require('child_process');
 const path = require('path');
 const log = require(path.join(__dirname, 'lib', 'hook-logger.js'));
+const { BRANCH_TYPES } = require(path.join(__dirname, 'lib', 'branch-types.js'));
 const { resolveSegments, shellFor } = require(path.join(__dirname, 'lib', 'git-command.js'));
 
 const HOOK = 'branch-name-check';
-// `feat` is the conventional-commits type, so branches routinely use it as the
-// short form of `feature`; `spike` covers time-boxed investigation branches.
-const ALLOWED = /^(feat|feature|fix|chore|hotfix|refactor|docs|test|spike)\//;
+const ALLOWED = new RegExp(`^(${BRANCH_TYPES.join('|')})/`);
 
 let input = '';
 process.stdin.setEncoding('utf8');
@@ -53,7 +52,7 @@ process.stdin.on('end', () => {
         hookSpecificOutput: {
           hookEventName: 'PreToolUse',
           additionalContext:
-            `Branch '${branch}' does not follow the feat/*, feature/*, fix/*, chore/*, hotfix/*, refactor/*, docs/*, test/*, spike/* naming convention. ` +
+            `Branch '${branch}' does not follow the ${BRANCH_TYPES.map((t) => `${t}/*`).join(', ')} naming convention. ` +
             `The push is allowed; renaming the branch would make it consistent with the convention.`,
         },
       }));

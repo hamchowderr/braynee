@@ -29,15 +29,15 @@
 // That errs toward allowing — the direction a guard should fail in — and a
 // command with an unterminated heredoc would not run as written anyway.
 //
-// `[^\n]*` after the delimiter: the rest of the OPENER line is command, not
-// body — `cat <<'EOF' | tee f` and `cat <<'EOF' > f` are both ordinary.
+// `([^\n]*)` after the delimiter: the rest of the OPENER line is command, not
+// body, so it is kept — `cat <<'EOF' | tee f` still runs `tee`.
 //
 // Known limitation, shared by every caller: a body that is itself executed
 // (`bash <<'EOF'`) is invisible here too.
-const HEREDOC_BODY = /<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\r?\n[\s\S]*?\r?\n[ \t]*\2(?=\s|$)/g;
-const HEREDOC_UNTERMINATED = /<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\r?\n[\s\S]*$/;
+const HEREDOC_BODY = /<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1([^\n]*)\r?\n[\s\S]*?\r?\n[ \t]*\2(?=\s|$)/g;
+const HEREDOC_UNTERMINATED = /<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1([^\n]*)\r?\n[\s\S]*$/;
 function stripHeredocBodies(cmd) {
-  return String(cmd).replace(HEREDOC_BODY, ' ').replace(HEREDOC_UNTERMINATED, ' ');
+  return String(cmd).replace(HEREDOC_BODY, ' $3 ').replace(HEREDOC_UNTERMINATED, ' $3 ');
 }
 
 // Split on the separators that start a NEW command, ignoring any that appear

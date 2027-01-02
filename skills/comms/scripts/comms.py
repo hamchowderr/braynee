@@ -32,6 +32,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+import mail_reader
+
 
 # ---------------------------------------------------------------------------
 # Vault discovery
@@ -440,9 +442,6 @@ def iter_weeks(start_monday: date, end_monday: date):
 # Channel adapters
 # ---------------------------------------------------------------------------
 
-PROTONMAIL_CLI = "C:/Users/HamCh/code/protonmail-cli/dist/cli.js"
-
-
 def _run(cmd: list[str], *, input_text: str | None = None, allow_fail: bool = False) -> str:
     """Invoke a command. shell=False to avoid console-flash on Windows.
 
@@ -472,46 +471,7 @@ def _run(cmd: list[str], *, input_text: str | None = None, allow_fail: bool = Fa
     return res.stdout
 
 
-# --- Email (protonmail-cli) ---
-
-def email_search(domain: str, since: date, before: date) -> list[dict[str, Any]]:
-    """List messages from/to a given domain in [since, before)."""
-    cmd = [
-        "node", PROTONMAIL_CLI, "mail", "search", domain,
-        "-m", "All Mail",
-        "--since", since.strftime("%Y-%m-%d"),
-        "--before", before.strftime("%Y-%m-%d"),
-        "--json",
-    ]
-    out = _run(cmd, allow_fail=True)
-    try:
-        return json.loads(out)
-    except json.JSONDecodeError:
-        return []
-
-
-def email_read_html(uid: int) -> str:
-    cmd = ["node", PROTONMAIL_CLI, "mail", "read", f"uid:{uid}", "-m", "All Mail", "--html"]
-    return _run(cmd, allow_fail=True)
-
-
-def _html_to_text(html: str) -> str:
-    s = html
-    s = re.sub(r"<style[\s\S]*?</style>", "", s, flags=re.I)
-    s = re.sub(r"<script[\s\S]*?</script>", "", s, flags=re.I)
-    s = re.sub(r"<br\s*/?>", "\n", s, flags=re.I)
-    s = re.sub(r"</(p|div|li|tr)>", "\n", s, flags=re.I)
-    s = re.sub(r"<[^>]+>", "", s)
-    s = (
-        s.replace("&nbsp;", " ").replace("&amp;", "&")
-         .replace("&lt;", "<").replace("&gt;", ">")
-         .replace("&quot;", '"').replace("&#39;", "'")
-    )
-    s = re.sub(r"[ \t]+", " ", s)
-    s = re.sub(r"\n[ \t]+", "\n", s)
-    s = re.sub(r"\n{3,}", "\n\n", s)
-    return s.strip()
-
+# --- Email (mail_reader.py) ---
 
 _QUOTE_CUT_PATTERNS = [
     re.compile(r"^On\s+\w{3,9},?\s+\w{3,9}\s+\d{1,2}.*wrote:?\s*$", re.I | re.M),
@@ -531,66 +491,28 @@ def _strip_quoted(text: str) -> str:
     return text[:cut].strip()
 
 
-def extract_email_body(uid: int) -> tuple[str, str, str]:
-    """Return (from_header, date_header, clean_body) for a single message."""
-    raw = email_read_html(uid)
-    if "---" not in raw:
-        return ("", "", "")
-    header_part, _, body_part = raw.partition("\n---\n")
-    if not body_part:
-        # fallback split — some outputs have just '---' without preceding newline
-        header_part, _, body_part = raw.partition("---")
-    from_m = re.search(r"^From:\s*(.+)$", header_part, re.M)
-    date_m = re.search(r"^Date:\s*(.+)$", header_part, re.M)
-    clean = _strip_quoted(_html_to_text(body_part))
-    return (
-        (from_m.group(1).strip() if from_m else ""),
-        (date_m.group(1).strip() if date_m else ""),
-        clean,
-    )
-
-
 def _norm_subject(subject: str) -> str:
     return re.sub(r"^(Re|Fwd|FW):\s*", "", subject, flags=re.I).strip()
 
 
-def fetch_email_threads_for_week(
-    domains: list[str], monday: date, sunday: date
-) -> list[dict[str, Any]]:
-    """Pull all messages in the [monday, sunday+1day) window across all domains,
-    group by normalised subject. Each thread: {subject, msgs:[{uid,date_iso,from,subject,body}], emails:set}"""
-    if not domains:
-        return []
-    since = monday
-    before = sunday + timedelta(days=1)
-    all_msgs: list[dict[str, Any]] = []
-    seen_uids: set[int] = set()
-    for d in domains:
-        msgs = email_search(d, since, before)
-        for m in msgs:
-            uid = m.get("uid")
-            if uid in seen_uids:
-                continue
-            seen_uids.add(uid)
-            all_msgs.append(m)
-    # group
+def group_email_threads(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Group messages by normalised subject, oldest first.
+    Each thread: {subject, msgs:[{uid,date_iso,from,from_email,subject,body}], emails:set}"""
     threads: dict[str, dict[str, Any]] = {}
-    for m in sorted(all_msgs, key=lambda x: x.get("date_iso", "")):
-        subj = _norm_subject(str(m.get("subject", "(no subject)")))
+    for m in sorted(messages, key=lambda x: x["date_iso"]):
+        subj = _norm_subject(m["subject"])
         t = threads.setdefault(subj, {"subject": subj, "msgs": [], "emails": set()})
-        # body extraction
-        body_from, body_date, body_text = extract_email_body(int(m["uid"]))
-        sender_email = _extract_email_addr(m.get("from") or body_from)
+        sender_email = _extract_email_addr(m["from"])
         if sender_email:
             t["emails"].add(sender_email.lower())
         t["msgs"].append(
             {
-                "uid": m["uid"],
-                "date_iso": m.get("date_iso") or "",
-                "from": m.get("from") or body_from,
+                "uid": m["id"],
+                "date_iso": m["date_iso"],
+                "from": m["from"],
                 "from_email": sender_email,
-                "subject": m.get("subject") or subj,
-                "body": body_text,
+                "subject": m["subject"],
+                "body": _strip_quoted(m["body"]),
             }
         )
     return list(threads.values())
@@ -1199,6 +1121,7 @@ def slack_channels_for_client(client: Client, contacts: list[Contact]) -> list[t
 # ---------------------------------------------------------------------------
 
 def cmd_sync(args, vault: Path) -> int:
+    mail = mail_reader.from_file(args.mail_file) if args.mail_file else None
     client = match_client(vault, args.client)
     if not client:
         print(f"client not found: {args.client!r}", file=sys.stderr)
@@ -1211,7 +1134,7 @@ def cmd_sync(args, vault: Path) -> int:
     sunday = monday + timedelta(days=6)
     week_folder, week_label_str = week_label(monday)
 
-    return _sync_one_week(vault, client, client_contacts, monday, sunday, week_folder, week_label_str)
+    return _sync_one_week(vault, client, client_contacts, monday, sunday, week_folder, week_label_str, mail, args.provider)
 
 
 def _sync_one_week(
@@ -1222,6 +1145,8 @@ def _sync_one_week(
     sunday: date,
     week_folder: str,
     week_label_str: str,
+    mail: list[dict[str, Any]] | None = None,
+    provider: str | None = None,
 ) -> int:
     sources = client.sources if isinstance(client.sources, dict) else {}
     email_domains_raw = sources.get("email_domains")
@@ -1237,9 +1162,22 @@ def _sync_one_week(
     slack_threads: list[dict[str, Any]] = []
 
     if email_domains:
-        channel_kinds.append("email")
-        print(f"  fetching email for domains: {email_domains} …", file=sys.stderr)
-        email_threads = fetch_email_threads_for_week(email_domains, monday, sunday)
+        since, before = monday, sunday + timedelta(days=1)
+        if mail is not None:
+            messages, read = [m for m in mail if mail_reader.matches(m, email_domains, since, before)], ["connector"]
+        else:
+            print(f"  fetching email for domains: {email_domains} …", file=sys.stderr)
+            messages, read, problems = mail_reader.search(email_domains, since, before, provider)
+            for name, why in problems.items():
+                # A tool nobody set up is only worth a line when no mailbox was read.
+                if not read or not why.startswith("not set up"):
+                    print(f"  [warn] {name}: {why}", file=sys.stderr)
+        if read:
+            channel_kinds.append("email")
+            email_threads = group_email_threads(messages)
+        else:
+            # Left out of channel_kinds, so the rollup does not claim to cover email.
+            print(f"  [warn] email is skipped. {CONNECTOR_HELP}", file=sys.stderr)
 
     slack_channels = slack_channels_for_client(client, client_contacts)
     if slack_channels:
@@ -1325,7 +1263,36 @@ def _sync_one_week(
     return 0
 
 
+CONNECTOR_HELP = (
+    "If a mail connector (MCP) is available, read the mail with it, save it as a JSON list "
+    "and pass it with --mail-file."
+)
+
+
+def cmd_inbox(args) -> int:
+    """Recent mail, with no vault and no client needed. Exit 3: no mailbox could be read."""
+    messages, read, problems = mail_reader.recent(args.limit, args.provider, args.all)
+    for name, why in problems.items():
+        if not read or not why.startswith("not set up"):
+            print(f"[warn] {name}: {why}", file=sys.stderr)
+    if not read:
+        print("No mailbox could be read with a command-line tool. If a mail connector (MCP) is available, use it instead.", file=sys.stderr)
+        return 3
+    if not args.full:
+        for m in messages:
+            if len(m["body"]) > 500:
+                m["body"] = m["body"][:500].rstrip() + " … (--full shows the rest)"
+    if args.json:
+        print(json.dumps(messages, ensure_ascii=False, indent=2))
+        return 0
+    print(f"{len(messages)} message(s) from {', '.join(read)}")
+    for m in messages:
+        print(f"\n## {m['date_iso'][:16].replace('T', ' ')} UTC · {m['from']} · {m['provider']}\n{m['subject']}\n\n{m['body'] or '(no text)'}")
+    return 0
+
+
 def cmd_backfill(args, vault: Path) -> int:
+    mail = mail_reader.from_file(args.mail_file) if args.mail_file else None
     client = match_client(vault, args.client)
     if not client:
         print(f"client not found: {args.client!r}", file=sys.stderr)
@@ -1344,7 +1311,7 @@ def cmd_backfill(args, vault: Path) -> int:
         week_folder, week_label_str = week_label(monday)
         print(f"\n[{client.name}] week {week_folder}/{week_label_str} ({monday} → {sunday})", file=sys.stderr)
         try:
-            _sync_one_week(vault, client, client_contacts, monday, sunday, week_folder, week_label_str)
+            _sync_one_week(vault, client, client_contacts, monday, sunday, week_folder, week_label_str, mail, args.provider)
         except Exception as e:
             sys.stderr.write(f"  ERROR: {e}\n")
             continue
@@ -1423,7 +1390,19 @@ def main() -> int:
     cc = sub.add_parser("contacts", help="show a client's contacts and their channels")
     cc.add_argument("client")
 
+    i = sub.add_parser("inbox", help="show recent mail; needs no client and no vault")
+    i.add_argument("-n", "--limit", type=int, choices=range(1, 101), default=10, metavar="1-100")
+    i.add_argument("--all", action="store_true", help="every folder, sent mail included, not only the inbox")
+    i.add_argument("--full", action="store_true", help="whole messages instead of the first 500 characters")
+    i.add_argument("--json", action="store_true")
+    for cmd in (s, b, i):
+        cmd.add_argument("--provider", choices=mail_reader.NAMES, help="read only this one (default: all that are set up)")
+    for cmd in (s, b):
+        cmd.add_argument("--mail-file", help="JSON list of messages from a mail connector, used instead of the mail tools")
+
     args = p.parse_args()
+    if args.cmd == "inbox":
+        return cmd_inbox(args)
 
     vault = Path(args.vault).expanduser() if args.vault else find_vault()
     if not vault:
@@ -1443,4 +1422,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except mail_reader.MailError as e:
+        sys.exit(f"mail: {e}")
