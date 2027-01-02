@@ -27,6 +27,7 @@ const fs = require('fs'), path = require('path');
 const args = process.argv.slice(2).join(' ');
 fs.appendFileSync(process.env.FAKE_BD_LOG, process.cwd() + '\\t' + args + '\\n');
 const dest = path.join('.beads', 'dest');
+if (args === '--version') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.FAKE_BD_SLOW) || 0);
 const stop = (msg) => { console.error(msg); process.exit(1); };
 if (args.startsWith('init ')) {
   fs.mkdirSync('.beads', { recursive: true });
@@ -107,6 +108,13 @@ test('a session opened in a code repo sets it up, in any folder', () => {
   const m = machine();
   const repo = m.repo('Sites/shop', 'package.json');
   assert.match(m.open(repo), /Beads Initialized/);
+  hasBeads(m, repo);
+});
+
+test('a bd that is slow to start is not reported missing', () => {
+  const m = machine({ FAKE_BD_SLOW: '6000' });
+  const repo = m.repo('Sites/shop', 'package.json');
+  assert.doesNotMatch(m.open(repo), /Beads CLI Missing/);
   hasBeads(m, repo);
 });
 

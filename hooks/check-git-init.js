@@ -12,18 +12,7 @@ const { findCodeRoot, findGitRoot, sessionDir } = require(path.join(__dirname, '
 
 const HOOK = 'check-git-init';
 
-// Mirror of check-beads-init.js isBdOnPath(): probe the tool's presence
-// BEFORE attempting any operation. When git is absent, `git init` throws
-// ENOENT / "'git' is not recognized" and the hook would surface a confusing
-// ERROR instead of actionable install guidance (cp-h5a / R-1).
-function isGitOnPath() {
-  try {
-    execSync('git --version', { encoding: 'utf8', timeout: 5000, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
-    return true;
-  } catch {
-    return false;
-  }
-}
+const { isOnPath } = require(path.join(__dirname, 'lib', 'on-path.js'));
 
 function tryGitInit(cwd) {
   try {
@@ -56,7 +45,7 @@ process.stdin.on('end', () => {
     // cross-platform install guidance and exit 0 cleanly — never attempt
     // `git init` (which would throw ENOENT and surface a confusing hook error
     // instead of the actionable "install git" message).
-    if (!isGitOnPath()) {
+    if (!isOnPath('git')) {
       log.warn(HOOK, `git not on PATH — emitting install guidance, skipping init`);
       process.stdout.write(
         `# Git Not Installed\n\n` +

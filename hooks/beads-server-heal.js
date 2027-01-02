@@ -139,14 +139,7 @@ function bd(argStr, cwd) {
   }
 }
 
-function bdOnPath() {
-  try {
-    execSync('bd --version', { encoding: 'utf8', timeout: 5000, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
-    return true;
-  } catch {
-    return false;
-  }
-}
+const bdOnPath = () => require(path.join(__dirname, 'lib', 'on-path.js')).isOnPath('bd');
 
 // A REAL initialized .beads/ — not the bare marker dir the self-test creates.
 // We require at least one concrete bd artifact so we never run bd against an
