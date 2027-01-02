@@ -41,7 +41,7 @@ close gating and no status mirroring. Those are braynee's alone.
 | Finish or hand off a claim | braynee `beads-stop-check.js` + `lib/landing.js` | After a push or a new PR, tells the thread once that it still holds its issue. `bd prime` lists the closing steps at session start only. |
 | Status mirror (session note, active-issue.json) | braynee `beads-status-sync.js` | Claude's todo list is never mirrored. |
 | PR ↔ issue link | braynee `beads-pr-external-ref.js` + `pr-standards.yml` in CI | |
-| `issues.jsonl` freshness | **bd** (`export.auto: true` + `pre-commit` export) | braynee's `check-beads-init.js` only makes sure `export.auto` is on. |
+| `issues.jsonl` freshness | **bd** (`export.auto: true` + `pre-commit` export) | braynee's `check-beads-init.js` only makes sure `export.auto` is on, and `beads-commit-actor.js` sets `BD_EXPORT_INTERVAL=1ms` in Claude's shell so each change is saved at once. |
 | Backups | braynee `beads-dr-sync.js` / `scripts/beads-dr.mjs` | bd's backup is manual; braynee schedules it for every repo it has worked in, listed in `~/.claude/braynee-repos/`, wherever they are kept. |
 | Merge-queue serialisation | **bd** `merge-slot` | Used by `agents/autopilot.md` around the rebase step. braynee filters the `gt:slot` bead out of its work surfaces. |
 

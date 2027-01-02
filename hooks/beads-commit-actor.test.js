@@ -15,7 +15,7 @@ const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { decide, LINE } = require('./beads-commit-actor.js');
+const { decide, linesFor, LINE, SAVE_LINE } = require('./beads-commit-actor.js');
 
 const HOOK = path.join(__dirname, 'beads-commit-actor.js');
 let pass = 0, fail = 0;
@@ -33,12 +33,19 @@ eq('user BEADS_ACTOR wins', decide({ CLAUDE_ENV_FILE: '/x', BEADS_ACTOR: 'me' },
 eq('already written -> skip', decide({ CLAUDE_ENV_FILE: '/x' }, `export FOO=1\n${LINE}\n`), 'skip:already-written');
 eq('other vars only -> write', decide({ CLAUDE_ENV_FILE: '/x' }, 'export FOO=1\n'), 'write');
 
+// ── linesFor: the save interval (cp-aek8.18) ────────────────────────────────
+const lines = (env, existing) => linesFor(env, existing).join('|');
+eq('fresh env file -> both lines', lines({ CLAUDE_ENV_FILE: '/x' }, ''), `${LINE}|${SAVE_LINE}`);
+eq('an interval the user set wins', lines({ CLAUDE_ENV_FILE: '/x', BD_EXPORT_INTERVAL: '5m' }, ''), LINE);
+eq('each line is added once', lines({ CLAUDE_ENV_FILE: '/x' }, `${LINE}\n`), SAVE_LINE);
+eq('no env file -> no lines', lines({}, ''), '');
+
 // ── the real hook ───────────────────────────────────────────────────────────
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'braynee-commit-actor-'));
 const envFile = path.join(tmp, 'env.sh');
 function runHook(extraEnv) {
   const env = { ...process.env, CLAUDE_ENV_FILE: envFile, BRAYNEE_HOOK_LOG: path.join(tmp, 'hooks.log'), ...extraEnv };
-  delete env.BD_ACTOR; delete env.BEADS_ACTOR; delete env.MASTRA_HOOK_EVENT;
+  delete env.BD_ACTOR; delete env.BEADS_ACTOR; delete env.BD_EXPORT_INTERVAL; delete env.MASTRA_HOOK_EVENT;
   Object.assign(env, extraEnv);
   for (const k of Object.keys(extraEnv)) if (extraEnv[k] === undefined) delete env[k];
   return spawnSync(process.execPath, [HOOK], {
@@ -51,13 +58,13 @@ fs.writeFileSync(envFile, 'export FOO=1');
 let r = runHook({});
 eq('hook exits 0', r.status, 0);
 eq('hook prints nothing', r.stdout, '');
-eq('appends the line after existing content', fs.readFileSync(envFile, 'utf8'), `export FOO=1\n${LINE}\n`);
+eq('appends the line after existing content', fs.readFileSync(envFile, 'utf8'), `export FOO=1\n${LINE}\n${SAVE_LINE}\n`);
 runHook({});
-eq('second run (resume/compact) does not duplicate', fs.readFileSync(envFile, 'utf8'), `export FOO=1\n${LINE}\n`);
+eq('second run (resume/compact) does not duplicate', fs.readFileSync(envFile, 'utf8'), `export FOO=1\n${LINE}\n${SAVE_LINE}\n`);
 
 fs.writeFileSync(envFile, '');
 runHook({ BEADS_ACTOR: 'owner' });
-eq('a user-set actor is left alone', fs.readFileSync(envFile, 'utf8'), '');
+eq('a user-set actor is left alone', fs.readFileSync(envFile, 'utf8'), `${SAVE_LINE}\n`);
 
 fs.writeFileSync(envFile, '');
 runHook({ MASTRA_HOOK_EVENT: 'SessionStart' });
@@ -84,6 +91,12 @@ if (!haveBd || !haveSh) {
     sh('echo a > a && git add a && git commit -qm "feat: without env file"');
     eq('commit without the env file has no trailer', /Executed-By:/.test(sh('git log -1 --format=%B').stdout), false);
     sh(`. "${envFile}" && echo b > a && git commit -qam "feat: with env file"`);
+    // A claim right after another change is in the saved copy at once.
+    const claimed = (setup) => {
+      sh(`${setup}bd config set export.auto true; bd create "a" --type chore; bd create "b" --type chore --silent > id; bd update "$(cat id)" --status in_progress`);
+      return /"status":"in_progress"/.test(fs.readFileSync(path.join(repo, '.beads', 'issues.jsonl'), 'utf8'));
+    };
+    eq('with the env file a claim is saved at once', claimed(`. "${envFile}"; `), true);
     eq('commit with the env file carries Executed-By: claude', /^Executed-By: claude$/m.test(sh('git log -1 --format=%B').stdout), true);
   }
 }

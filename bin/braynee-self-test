@@ -649,7 +649,7 @@ function runGuard(payload) {
 }
 
 // beads-commit-actor.js — SessionStart, writes `export BD_ACTOR=claude` into
-// $CLAUDE_ENV_FILE so bd's prepare-commit-msg hook adds `Executed-By: claude`
+// $CLAUDE_ENV_FILE (and the save interval, cp-aek8.18) so bd's prepare-commit-msg hook adds `Executed-By: claude`
 // to agent commits (cp-uif3.5). Contract: write once into a given env file,
 // never on a second run, never over a user-set actor, silent on stdout always.
 {
@@ -658,22 +658,23 @@ function runGuard(payload) {
   fs.writeFileSync(envFile, '');
   const runActor = (extra = {}) => {
     const env = { ...process.env, CLAUDE_ENV_FILE: envFile, ...extra };
-    delete env.BD_ACTOR; delete env.BEADS_ACTOR; delete env.MASTRA_HOOK_EVENT;
+    delete env.BD_ACTOR; delete env.BEADS_ACTOR; delete env.BD_EXPORT_INTERVAL; delete env.MASTRA_HOOK_EVENT;
     Object.assign(env, extra);
     return spawnSync(process.execPath, [path.join(PLUGIN_ROOT, 'hooks', 'beads-commit-actor.js')], {
       input: JSON.stringify({ cwd: gateCwd, source: 'startup' }), encoding: 'utf8', timeout: 15_000, env,
     });
   };
+  const interval = 'export BD_EXPORT_INTERVAL=1ms\n';
   const first = runActor();
   assertGate('beads-commit-actor writes `export BD_ACTOR=claude` to CLAUDE_ENV_FILE, silently',
-    first.status === 0 && (first.stdout || '') === '' && fs.readFileSync(envFile, 'utf8') === 'export BD_ACTOR=claude\n');
+    first.status === 0 && (first.stdout || '') === '' && fs.readFileSync(envFile, 'utf8') === 'export BD_ACTOR=claude\n' + interval);
   runActor();
   assertGate('beads-commit-actor does not write the line twice (resume/compact)',
-    fs.readFileSync(envFile, 'utf8') === 'export BD_ACTOR=claude\n');
+    fs.readFileSync(envFile, 'utf8') === 'export BD_ACTOR=claude\n' + interval);
   fs.writeFileSync(envFile, '');
   runActor({ BEADS_ACTOR: 'owner' });
   assertGate('beads-commit-actor leaves a user-set actor alone',
-    fs.readFileSync(envFile, 'utf8') === '');
+    fs.readFileSync(envFile, 'utf8') === interval);
   try { fs.rmSync(envDir, { recursive: true, force: true }); } catch {}
 }
 
