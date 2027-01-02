@@ -432,16 +432,6 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${PLUGIN_ROOT}/hooks/beads-todo-reminder.js\"",
-            "timeout": 15
-          }
-        ]
-      },
-      {
-        "matcher": "Bash|PowerShell",
-        "hooks": [
-          {
-            "type": "command",
             "command": "node \"${PLUGIN_ROOT}/hooks/beads-dashboard-refresh.js\"",
             "timeout": 60,
             "async": true

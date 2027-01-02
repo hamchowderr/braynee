@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // bd-command-result.test.js — cp-snh2.
 //
-// Two defects that both attached mirror state to something that never happened:
+// Two defects that both attached state to something that never happened:
 //
 //   1. Every bd-id capture used ([\w-]+), and \w excludes `.`, so every dotted
 //      sub-issue id truncated to its PARENT: cp-uif3.3 -> cp-uif3. In
@@ -9,9 +9,7 @@
 //      SUBTASK marked the parent EPIC complete. 50 of 247 issues in this
 //      repo (20%) carry a dotted id.
 //   2. The hooks fired on the command TEXT without checking whether it
-//      succeeded. Observed live: `bd close cp-uif3.3 --reason="" --dry-run`
-//      (invalid flag, non-zero exit, nothing closed) still emitted "beads issue
-//      cp-uif3 is now closed" — wrong on both counts at once.
+//      succeeded, so a failed `bd close` was recorded as a closed issue.
 //
 // Behavioral: drives the real hooks over stdin, since the whole class of bug is
 // about what the hook DOES with a payload, not how its regex reads.
@@ -68,61 +66,39 @@ try {
   ok('only visible failure suppresses',
      bdSucceeded({ tool_response: { exit_code: 2 } }) === false);
 
-  // ── 2. dotted ids round-trip through the real hooks ───────────────────────
-  const fire = (hook, payload) => {
-    const r = spawnSync(process.execPath, [path.join(HOOKS, hook)], {
-      input: JSON.stringify(payload),
-      encoding: 'utf8', timeout: 30000, windowsHide: true, cwd: repo,
-      env: { ...process.env, BRAYNEE_HOOK_LOG: path.join(sandbox, 'hook.log') },
-    });
-    return (r.stdout || '') + (r.stderr || '');
+  // ── 2. what beads-status-sync records, read back from its state file ───────
+  // HOME points at the sandbox, and PATH holds only node, so neither the real
+  // active issue nor a real bd is touched.
+  const home = path.join(sandbox, 'home');
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  const ACTIVE = path.join(home, '.claude', 'beads-active-issue.json');
+  const activeId = () => {
+    try { return JSON.parse(fs.readFileSync(ACTIVE, 'utf8')).id; } catch { return null; }
   };
-  const okPayload = (cmd) => ({
-    cwd: repo, tool_name: 'Bash', tool_input: { command: cmd },
-    tool_response: { stdout: '✓ Closed cp-x — t', exit_code: 0 },
+  const fire = (command, toolResponse) => spawnSync(process.execPath, [path.join(HOOKS, 'beads-status-sync.js')], {
+    input: JSON.stringify({ cwd: repo, tool_name: 'Bash', tool_input: { command }, tool_response: toolResponse }),
+    encoding: 'utf8', timeout: 30000, windowsHide: true, cwd: repo,
+    env: {
+      ...process.env, HOME: home, USERPROFILE: home, BRAYNEE_VAULT: path.join(sandbox, 'vault'), PATH: path.dirname(process.execPath),
+      BRAYNEE_DOLT_CAP: '1', BRAYNEE_HOOK_LOG: path.join(sandbox, 'hook.log'),
+    },
   });
+  const OK = { stdout: '✓ Updated issue: cp-x — t', exit_code: 0 };
+  const FAILED = { stdout: '', stderr: 'Error: unknown flag: --dry-run', exit_code: 1 };
 
-  for (const id of ['cp-uif3.3', 'cp-lj73.2', 'cp-ccsh.11']) {
-    const out = fire('beads-todo-reminder.js', okPayload(`bd close ${id}`));
-    ok(`a dotted id survives intact in the reminder (${id})`,
-       out.includes(id), out.slice(0, 200));
-    // The parent id is a PREFIX of the dotted id, so a naive "does it contain
-    // the parent" check passes either way. Assert the truncated form does not
-    // appear as the WHOLE id — that is the actual regression.
-    const parent = id.split('.')[0];
-    ok(`...and is not truncated to the parent (${parent})`,
-       !new RegExp(`issue ${parent.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')} is now`).test(out),
-       out.slice(0, 200));
-  }
-  {
-    const out = fire('beads-todo-reminder.js', okPayload('bd update cp-uif3.1 --claim'));
-    ok('a dotted id survives a --claim', out.includes('cp-uif3.1'), out.slice(0, 200));
-  }
-  {
-    const out = fire('beads-todo-reminder.js', okPayload('bd close cp-fs2'));
-    ok('an undotted id still works', out.includes('cp-fs2'), out.slice(0, 200));
+  fire('bd update cp-uif3.9 --claim', FAILED);
+  eq('a FAILED claim records nothing', activeId(), null);
+
+  // The parent id is a prefix of the dotted one, so compare the whole id.
+  for (const id of ['cp-uif3.3', 'cp-ccsh.11', 'cp-fs2']) {
+    fire(`bd update ${id} --claim`, OK);
+    eq(`a claim records the whole id (${id})`, activeId(), id);
   }
 
-  // ── 3. a FAILED bd command emits nothing ──────────────────────────────────
-  // The exact command that exposed this, verbatim.
-  {
-    const failed = {
-      cwd: repo, tool_name: 'Bash',
-      tool_input: { command: 'bd close cp-uif3.3 --reason="" --dry-run' },
-      tool_response: { stdout: '', stderr: 'Error: unknown flag: --dry-run', exit_code: 1 },
-    };
-    const out = fire('beads-todo-reminder.js', failed);
-    ok('a FAILED bd close emits no reminder', !/is now closed/.test(out), out.slice(0, 200));
-    ok('...and does not name any issue', !/cp-uif3/.test(out), out.slice(0, 200));
-
-    const sync = fire('beads-status-sync.js', failed);
-    ok('a FAILED bd close writes no mirror output', !/is now closed/.test(sync), sync.slice(0, 200));
-  }
-  {
-    // The inverse, so section 3 cannot pass just because the hook is broken.
-    const out = fire('beads-todo-reminder.js', okPayload('bd close cp-uif3.3'));
-    ok('a SUCCEEDING bd close still emits', /is now closed/.test(out), out.slice(0, 200));
-  }
+  fire('bd close cp-fs2 --reason="" --dry-run', FAILED);
+  eq('a FAILED close leaves the active issue', activeId(), 'cp-fs2');
+  fire('bd close cp-fs2', OK);
+  eq('a close that worked clears it', activeId(), null);
 } finally {
   fs.rmSync(sandbox, { recursive: true, force: true });
 }

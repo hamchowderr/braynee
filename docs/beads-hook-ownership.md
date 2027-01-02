@@ -39,7 +39,7 @@ close gating and no status mirroring. Those are braynee's alone.
 | Plan before claim | braynee `beads-claim-gate.js` + bd `validation.on-create=error` (set by `check-beads-init.js`) | bd refuses an issue without sections at create; braynee refuses a claim on one that was never planned. Complementary, not duplicate. |
 | One thread per issue | braynee `beads-claim-gate.js` (syncs, then refuses an issue another thread holds) + `beads-claim-sync.js` (marks and publishes the claim) | bd's `--claim` is atomic per database and per actor; every Claude thread is the actor `claude`, and cloud threads each have their own database. |
 | Finish or hand off a claim | braynee `beads-stop-check.js` + `lib/landing.js` | After a push or a new PR, tells the thread once that it still holds its issue. `bd prime` lists the closing steps at session start only. |
-| Status mirror (session note, active-issue.json, TodoWrite) | braynee `beads-status-sync.js`, `beads-todo-reminder.js` | The todo-list half goes with cp-5q6n. |
+| Status mirror (session note, active-issue.json) | braynee `beads-status-sync.js` | Claude's todo list is never mirrored. |
 | PR ↔ issue link | braynee `beads-pr-external-ref.js` + `pr-standards.yml` in CI | |
 | `issues.jsonl` freshness | **bd** (`export.auto: true` + `pre-commit` export) | braynee's `check-beads-init.js` only makes sure `export.auto` is on. |
 | Backups | braynee `beads-dr-sync.js` / `scripts/beads-dr.mjs` | bd's backup is manual; braynee schedules it. |
@@ -80,9 +80,6 @@ Every Claude Code hook of braynee's that runs on beads, checked against what bd 
 | `commit-cadence-nudge.js` | keep | bd does not watch commits. |
 | `beads-nudge.js` | keep | `bd prime` speaks at session start only. |
 | `beads-stop-check.js` | keep | `bd prime` lists the closing steps at session start only. |
-| `beads-todo-reminder.js` | remove (cp-5q6n) | Mirrors issues into the todo list; `bd prime` says not to track tasks there. |
-| `task-created-check.js` | remove (cp-5q6n) | Half of the same mirror. |
-| `task-completed-check.js` | remove (cp-5q6n) | Half of the same mirror. |
 
 ## Is reading `issues.jsonl` still worth it?
 

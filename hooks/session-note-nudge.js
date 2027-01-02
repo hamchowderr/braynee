@@ -24,7 +24,7 @@ const HOOK = 'session-note-nudge';
 // FACTUAL statement, not an imperative "DO THIS NOW" wrapped in a fake
 // <system-reminder> tag: out-of-band command phrasing trips Claude's
 // prompt-injection defenses and gets shown to the user instead of acted on.
-// Mirrors beads-todo-reminder.js. Multiple emits in one run are concatenated.
+// Multiple emits in one run are concatenated.
 function emit(text) {
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: text },
