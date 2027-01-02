@@ -340,7 +340,7 @@ function denyMessage(rule, detail) {
       'That matters because several CLI failure modes are visible ONLY in stdout. Losing a\n' +
       'line makes a silent failure indistinguishable from success.\n\n' +
       'Call it by full path:\n' +
-      '  "C:/Users/HamCh/AppData/Local/Programs/Obsidian/Obsidian.com" <command> ...\n\n' +
+      `  "${(process.env.LOCALAPPDATA || '%LOCALAPPDATA%').replace(/\\/g, '/')}/Programs/Obsidian/Obsidian.com" <command> ...\n\n` +
       'Or use the PowerShell tool, where bare `obsidian` resolves to the .com correctly.'
     );
   }
