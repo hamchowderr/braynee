@@ -26,7 +26,12 @@ while (a[0] && a[0].startsWith('--')) a.splice(0, a[0] === '--actor' ? 2 : 1);
 const call = a[0] === 'dolt' ? a.slice(0, 2).join(' ') : a[0];
 fs.appendFileSync(path.join(__dirname, 'calls.log'), call + '\\n');
 const wait = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-if (cfg.hang.includes(call)) { wait(12000); process.exit(1); }
+if (cfg.hang.includes(call)) { wait(9000); process.exit(1); }
+if (cfg.stuck.includes(call)) {
+  // The first call waits for the database; one started after it does not.
+  const log = fs.readFileSync(path.join(__dirname, 'calls.log'), 'utf8').split('\\n');
+  if (log.filter((c) => c === call).length === 1) { wait(9000); process.exit(1); }
+}
 if (cfg.meet.includes(call)) {
   // Waits for the other call to start: only calls that overlap get past this.
   const other = cfg.meet.find((c) => c !== call);
@@ -41,14 +46,14 @@ else if (call === 'dolt remote') fs.writeSync(1, cfg.remote ? 'origin  file:///n
 `;
 
 const made = [];
-function repo({ remote = false, fail = [], hang = [], meet = [], list = [ISSUE], show = [ISSUE], mode = 'embedded' } = {}) {
+function repo({ remote = false, fail = [], hang = [], stuck = [], meet = [], list = [ISSUE], show = [ISSUE], mode = 'embedded' } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claim-calls-'));
   made.push(dir);
   const state = path.join(dir, '.beads', 'embeddeddolt', 'lab', '.dolt');
   fs.mkdirSync(state, { recursive: true });
   fs.writeFileSync(path.join(dir, '.beads', 'metadata.json'), JSON.stringify({ dolt_mode: mode, dolt_database: 'lab' }));
   fs.writeFileSync(path.join(state, 'repo_state.json'), JSON.stringify({ remotes: remote ? { origin: { url: 'file:///nowhere' } } : {} }));
-  fs.writeFileSync(path.join(dir, 'cfg.json'), JSON.stringify({ remote, fail, hang, meet, list, show }));
+  fs.writeFileSync(path.join(dir, 'cfg.json'), JSON.stringify({ remote, fail, hang, stuck, meet, list, show }));
   fs.writeFileSync(path.join(dir, 'fake-bd.js'), FAKE_BD);
   fs.writeFileSync(path.join(dir, 'bd.cmd'), `@"${process.execPath}" "${path.join(dir, 'fake-bd.js')}" %*\r\n`);
   fs.writeFileSync(path.join(dir, 'bd'), `#!/bin/sh\nexec "${process.execPath}" "${path.join(dir, 'fake-bd.js')}" "$@"\n`, { mode: 0o755 });
@@ -73,6 +78,25 @@ const MINE = [{ ...ISSUE, status: 'in_progress' }];
 
 let pass = 0; const fails = [];
 const test = (name, fn) => { try { fn(); pass++; } catch (e) { fails.push(`${name}: ${e.message}`); } };
+
+// First, so the slow stand-ins have ended before the folders are deleted.
+test('a bd that hangs is given up on, and the claim is told what was not checked', () => {
+  const t = Date.now();
+  const r = before(repo({ hang: ['list', 'lint'] }));
+  const ms = Date.now() - t;
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /lab-1 was not checked for a plan, execution metadata or another session holding it, the owner's approval/);
+  assert.ok(ms < 9_000, `took ${ms} ms`);
+});
+test('a read stuck waiting for the database is asked again, before and after the claim', () => {
+  const dir = repo({ stuck: ['list', 'lint', 'show'], show: MINE });
+  const t = Date.now();
+  const r = before(dir);
+  assert.match(r.stdout, /beads docs do not list/);
+  assert.doesNotMatch(r.stdout, /did not answer/);
+  assert.strictEqual(after(dir).stdout, '');
+  assert.ok(Date.now() - t < 14_000, `took ${Date.now() - t} ms`);
+});
 
 test('without a remote, two bd calls before the claim and two after', () => {
   const dir = repo({ show: MINE });
@@ -118,14 +142,6 @@ test('the two reads before a claim run together', () => {
   const r = before(repo({ meet: ['list', 'lint'] }));
   assert.strictEqual(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stdout, /did not answer/);
-});
-test('a bd that hangs is given up on, and the claim is told what was not checked', () => {
-  const t = Date.now();
-  const r = before(repo({ hang: ['list', 'lint'], fail: ['show'] }));
-  const ms = Date.now() - t;
-  assert.strictEqual(r.status, 0, r.stderr);
-  assert.match(r.stdout, /lab-1 was not checked for a plan, execution metadata or another session holding it, the owner's approval/);
-  assert.ok(ms < 10_000, `took ${ms} ms`);
 });
 test('a bd that answers with errors is left to speak for itself', () => {
   const r = before(repo({ fail: ['list', 'lint', 'show'] }));

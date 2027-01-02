@@ -392,7 +392,7 @@ const BUDGET_MS = 7_000;
 // Parsed output; null when bd answered with an error, undefined when it did not
 // answer in time. Only the second is worth a word: bd reports its own errors.
 async function bdJson(args, cwd, budget) {
-  const r = await claimSync.bdAsync(args, cwd, budget, 6_000);
+  const r = await claimSync.read(args, cwd, budget);
   if (r.code === null) return undefined;
   if (r.code !== 0) return null;
   try { return bdJsonLib.parse(r.out || 'null'); } catch { return null; }
@@ -404,12 +404,13 @@ function lintIds(ids, cwd, budget) {
   return bdJson(`lint ${ids.join(' ')} --status all --json`, cwd, budget);
 }
 
-// The claimed issues: from the full list when it came back, else from bd show.
-// Null when neither answered.
-function issuesFor(ids, all, cwd, budget) {
+// The claimed issues: from the full list when it came back, else from bd show. Null
+// when bd could not say; after a timeout a third try would only hold up the claim.
+async function issuesFor(ids, all, cwd, budget) {
+  if (all === undefined) return null;
   if (!Array.isArray(all)) return claimSync.show(ids, cwd, budget);
   const found = all.filter((i) => i && ids.includes(i.id));
-  return found.length === ids.length ? found : (claimSync.show(ids, cwd, budget) || found);
+  return found.length === ids.length ? found : ((await claimSync.show(ids, cwd, budget)) || found);
 }
 
 // Pure: what a claim went through without, when bd did not answer.
@@ -417,7 +418,7 @@ function uncheckedNote(ids, { issues, gates, plan }) {
   const missed = [!plan && 'a plan', !issues && 'execution metadata or another session holding it',
     !gates && "the owner's approval"].filter(Boolean);
   return missed.length ? `braynee: bd did not answer in time, so ${ids.join(', ')} was not checked for ${missed.join(', ')}. ` +
-    `Before starting work, run \`bd lint ${ids.join(' ')} --status all\` and \`bd show ${ids.join(' ')}\`.` : '';
+    `Before starting work, run \`bd lint ${ids.join(' ')} --status all\`, \`bd show ${ids.join(' ')}\` and \`bd gate list\`.` : '';
 }
 
 async function predictReadyId(readyArgs, cwd, budget) {
@@ -463,7 +464,7 @@ async function main() {
           for (const g of openHumanGatesFor(id, all)) waiting.push({ id, step: (gatedStep(g.id, all) || {}).title || g.id });
         }
       }
-      const read = issuesFor(ids, all, cwd, total);
+      const read = await issuesFor(ids, all, cwd, total);
       const issues = read || [];
       targets.push({ ids, cwd, issues });
       findings.push(...seededStubFindings(issues, c.supplies || {}));
@@ -501,7 +502,7 @@ async function main() {
         remotes[t.cwd] = claimSync.remoteState(t.cwd, total);
         if (remotes[t.cwd] === 'yes') pulled.set(t.cwd, claimSync.pull(t.cwd, total));
       }
-      const issues = (pulled.has(t.cwd) && claimSync.show(t.ids, t.cwd, total)) || t.issues;
+      const issues = (pulled.has(t.cwd) && await claimSync.show(t.ids, t.cwd, total)) || t.issues;
       for (const i of issues) if (i && i.id) before[i.id] = claimSync.tokenOf(i);
       held.push(...claimSync.heldByOthers(issues, tokens).filter((i) => !releasedFirst(command, i.id)));
     }

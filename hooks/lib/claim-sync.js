@@ -117,24 +117,39 @@ function bd(args, cwd, budget, cap = 8_000) {
   }
 }
 
-/** The same without waiting, so two reads can run together: most of a bd call is the
- *  program starting (0.8 of 1.2 s on Windows, 2027-01-02), which overlaps. */
-function bdAsync(args, cwd, budget, cap = 8_000) {
+// A bd that finds the database taken sleeps before it tries again, longer each
+// time, and can sleep on for seconds after the database is free (4.7 s seen with
+// three sessions on Windows, 2027-01-02; a call alone takes 1.2 s). A second,
+// fresh call gets in first, so a read this slow is asked twice.
+const ASK_AGAIN_MS = 2_500;
+
+/** Run a READ without waiting for it, so two can run together: most of a bd call is
+ *  the program starting, which overlaps. Same result as bd(). Never for a write:
+ *  the command may run twice. */
+function read(args, cwd, budget, cap = 8_000) {
   const timeout = budget.allow(cap);
   if (timeout === null || !mayRun(cwd)) return Promise.resolve({ code: null, out: '' });
   return new Promise((resolve) => {
-    const child = exec(`bd ${args}`, { cwd, encoding: 'utf8', windowsHide: true, maxBuffer: MAX_OUTPUT,
-      env: { ...process.env, BD_NON_INTERACTIVE: '1' } }, (e, stdout, stderr) => {
-      clearTimeout(timer);
-      resolve(e ? { code: typeof e.code === 'number' ? e.code : null, out: `${stdout || ''}${stderr || ''}` } : { code: 0, out: String(stdout || '') });
-    });
-    // Not exec's own timeout: that waits for the pipes, which bd still holds when
-    // only the shell around it was stopped.
-    const timer = setTimeout(() => {
-      resolve({ code: null, out: '' });
-      child.kill(); child.stdout.destroy(); child.stderr.destroy(); child.unref();
-    }, timeout);
-    child.stdin.on('error', () => {}).end();
+    const children = [];
+    const timers = [];
+    const finish = (result) => {
+      timers.forEach(clearTimeout);
+      resolve(result);
+      // Not exec's own timeout: that waits for the pipes, which bd still holds
+      // when only the shell around it was stopped.
+      for (const c of children) { if (c.exitCode === null) c.kill(); c.stdout.destroy(); c.stderr.destroy(); c.unref(); }
+    };
+    const start = () => {
+      const child = exec(`bd ${args}`, { cwd, encoding: 'utf8', windowsHide: true, maxBuffer: MAX_OUTPUT,
+        env: { ...process.env, BD_NON_INTERACTIVE: '1' } }, (e, stdout, stderr) => {
+        finish(e ? { code: typeof e.code === 'number' ? e.code : null, out: `${stdout || ''}${stderr || ''}` } : { code: 0, out: String(stdout || '') });
+      });
+      child.stdin.on('error', () => {}).end();
+      children.push(child);
+    };
+    start();
+    if (timeout > ASK_AGAIN_MS) timers.push(setTimeout(start, ASK_AGAIN_MS));
+    timers.push(setTimeout(() => finish({ code: null, out: '' }), timeout));
   });
 }
 
@@ -160,8 +175,8 @@ function remoteState(cwd, budget, known) {
 }
 
 /** The issues, or null when bd could not say. */
-function show(ids, cwd, budget) {
-  const r = bd(`show ${ids.join(' ')} --json`, cwd, budget, 4_000);
+async function show(ids, cwd, budget) {
+  const r = await read(`show ${ids.join(' ')} --json`, cwd, budget, 6_000);
   if (r.code !== 0) return null;
   try { const j = bdJson.parse(r.out); return Array.isArray(j) ? j : [j]; } catch { return null; }
 }
@@ -196,4 +211,4 @@ function takeNote(tokens, commandMs = 0) {
   } catch { return {}; }
 }
 
-module.exports = { TOKEN_KEY, BUDGET_MS, tokensFor, tokenOf, heldByOthers, lostTo, heldMessage, lostMessage, unconfirmedMessage, bd, bdAsync, remoteFromFile, remoteState, show, pull, saveNote, takeNote };
+module.exports = { TOKEN_KEY, BUDGET_MS, tokensFor, tokenOf, heldByOthers, lostTo, heldMessage, lostMessage, unconfirmedMessage, bd, read, remoteFromFile, remoteState, show, pull, saveNote, takeNote };

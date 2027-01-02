@@ -37,13 +37,13 @@ function idsFromOutput(raw) {
 
 // Returns { lost: [ids], mine: [ids], confirmed, remote }. `confirmed` is false whenever
 // the outcome could not be checked, including when the time budget ran out.
-function settle(asked, cwd, tokens, note, actor, budget, failed) {
+async function settle(asked, cwd, tokens, note, actor, budget, failed) {
   const before = note.before || {};
   const lost = [];
   let ids = asked;
   const remote = C.remoteState(cwd, budget, (note.remotes || {})[cwd]);
   const result = (confirmed) => ({ lost, confirmed, remote, mine: ids.filter((id) => !lost.includes(id)) });
-  let now = C.show(asked, cwd, budget);
+  let now = await C.show(asked, cwd, budget);
   if (!now) return result(false);
   if (failed) {
     now = now.filter((i) => i.status === 'in_progress');
@@ -63,7 +63,7 @@ function settle(asked, cwd, tokens, note, actor, budget, failed) {
   // issue can only conflict if it was changed there in the seconds since, so
   // taking the published side of a conflict gives up this claim and no older edit.
   const got = C.bd(`dolt pull${note.synced ? ' --strategy theirs' : ''}`, cwd, budget).code === 0;
-  const after = got ? C.show(mine, cwd, budget) : null;
+  const after = got ? await C.show(mine, cwd, budget) : null;
   if (!after) return result(false);
   lost.push(...after.filter((i) => C.lostTo(i, tokens)).map((i) => i.id));
   if (lost.length === ids.length) return result(true);
@@ -89,7 +89,7 @@ async function main() {
       const ids = (c.kind === 'ready' ? idsFromOutput(p.raw) : c.ids)
         .filter((id) => ID_RE.test(id) && (!failed || c.kind === 'ready' || id in (note.before || {})));
       if (!ids.length) continue;
-      const r = settle(ids, c.dir || p.cwd, tokens, note, actorFor(p.raw), budget, failed);
+      const r = await settle(ids, c.dir || p.cwd, tokens, note, actorFor(p.raw), budget, failed);
       lost.push(...r.lost);
       // Which parts of a failed command ran is unknown, so a push in it is not counted.
       recordClaims(tokens, r.mine, c.dir || p.cwd, p.raw.transcript_path, failed ? '' : p.toolInput.command);
