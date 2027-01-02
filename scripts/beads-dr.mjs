@@ -56,6 +56,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { beadsRepos, isNamed, claimBackupDir, backupDestination } = require('../hooks/lib/code-repos.js');
 
 const argv = process.argv.slice(2);
 const flag = (n) => argv.includes(n);
@@ -72,9 +76,10 @@ if (flag('--help') || flag('-h')) {
   --sync             push every configured destination (this is the part that
                      must run on a schedule — bd backup sync is manual)
 
-  --root <dir>       code root (default ~/code)
+  --root <dir>       only the repos directly in this folder (default: every repo
+                     braynee has worked in, plus the projects folder)
   --dest <dir>       backup root (default ~/beads-backups)
-  --repo <name>      restrict to one repo (repeatable)
+  --repo <name>      restrict to one repo, by name or path (repeatable)
   --include-dead     do not skip retired project families
   --stale-hours <n>  age at which a destination counts as stale (default 48)
   --dry-run          report what would happen, change nothing
@@ -86,7 +91,7 @@ opt-in per project (cp-3tk).`);
   process.exit(0);
 }
 
-const ROOT = path.resolve(opt('--root', path.join(os.homedir(), 'code')));
+const ROOT = opt('--root', null);
 const DEST_ROOT = path.resolve(opt('--dest', path.join(os.homedir(), 'beads-backups')));
 const ONLY = multi('--repo');
 const INIT = flag('--init');
@@ -125,13 +130,8 @@ function bd(args, cwd, timeoutMs = 60000) {
 }
 
 function discover() {
-  let entries = [];
-  try { entries = fs.readdirSync(ROOT, { withFileTypes: true }); } catch { return []; }
-  return entries
-    .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
-    .map((e) => path.join(ROOT, e.name))
-    .filter((p) => fs.existsSync(path.join(p, '.beads')))
-    .filter((p) => ONLY.length ? ONLY.includes(path.basename(p)) : true)
+  return beadsRepos(ROOT)
+    .filter((p) => !ONLY.length || ONLY.some((name) => isNamed(p, name)))
     .filter((p) => INCLUDE_DEAD || ONLY.length || !DEAD.test(path.basename(p)));
 }
 
@@ -194,11 +194,10 @@ function inspect(repo) {
   // The two mechanisms print different sections, and conflating them is the
   // documented trap: "Last backup" (bd's internal auto-backup) can read minutes
   // while "Last sync" (the Dolt-native destination) is days old.
-  const destM = /Destination:\s*(\S+)/.exec(out);
   const syncLine = /Last sync:\s*([^\n]*)/.exec(out);
   const backupLine = /Last backup:\s*([^\n]*)/.exec(out);
 
-  const destination = destM ? destM[1] : null;
+  const destination = backupDestination(out);
   const syncAgoH = syncLine ? parseAgoHours(syncLine[1]) : null;
   const internalAgoH = backupLine ? parseAgoHours(backupLine[1]) : null;
 
@@ -238,11 +237,10 @@ for (const repo of repos) {
   row.inScope = (ONLY.length > 0) || (row.issues >= MIN_ISSUES && !row.noDb);
 
   if (INIT && row.inScope && !row.hasDestination && row.reachable) {
-    const dest = path.join(DEST_ROOT, row.name);
     if (DRY) {
-      row.actions.push(`would configure destination -> ${dest}`);
+      row.actions.push(`would configure a destination under ${DEST_ROOT}`);
     } else {
-      try { fs.mkdirSync(dest, { recursive: true }); } catch { /* bd will report */ }
+      const dest = claimBackupDir(repo, DEST_ROOT);
       const r = bd(['backup', 'init', `file://${dest}`], repo, 60000);
       if (r.ok) {
         row.hasDestination = true;
@@ -279,7 +277,7 @@ const withDest = scoped.filter((r) => r.hasDestination);
 const staleRows = withDest.filter((r) => r.stale);
 const failed = rows.filter((r) => r.error);
 const summary = {
-  root: ROOT,
+  root: ROOT || 'known repos',
   destRoot: DEST_ROOT,
   repos: rows.length,
   minIssues: MIN_ISSUES,
@@ -298,7 +296,7 @@ if (AS_JSON) {
   process.stdout.write(JSON.stringify({ summary, repos: rows }, null, 2) + '\n');
 } else {
   if (!QUIET) {
-    console.log(`beads-dr — ${rows.length} beads repo(s) under ${ROOT}${DRY ? '  [DRY RUN]' : ''}`);
+    console.log(`beads-dr — ${rows.length} beads repo(s)${ROOT ? ` under ${ROOT}` : ''}${DRY ? '  [DRY RUN]' : ''}`);
     console.log(`in scope: >=${MIN_ISSUES} issue(s) and a database present\n`);
     console.log('repo                             issues  dest   sync-age   internal-age  local(MB)');
     // Only in-scope repos are listed: printing 88 empty scaffolds buries the

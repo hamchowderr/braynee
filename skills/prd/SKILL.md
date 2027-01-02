@@ -250,7 +250,8 @@ the PRD to its code repo. The repo is looked up inside the configured
 2. `BEADS_CODE_DIR` — legacy override, still honored
 3. `~/code` — default only when neither is set (back-compat)
 
+A repo that is not there is looked up by name among the repos braynee has worked in.
+
 So a PRD with `folder: my-app` joins to `$BRAYNEE_PROJECTS_DIR/my-app` (or
-`~/code/my-app` by default). Braynee never assumes `~/code` exists — set
-`BRAYNEE_PROJECTS_DIR` once and `prd-audit`, `prd-seed`, and the beads
-dashboard all resolve repos from there.
+`~/code/my-app` by default). Braynee never assumes `~/code` exists. Set
+`BRAYNEE_PROJECTS_DIR` when the repo is new, or when two repos share a folder name.

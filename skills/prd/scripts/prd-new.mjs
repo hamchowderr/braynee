@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url);
 // Shared resolvers live at scripts/lib/.
 // This script is at skills/prd/scripts/ → up 3 to plugin root.
 const SCRIPTS_LIB = path.join(import.meta.dirname, '..', '..', '..', 'scripts', 'lib');
-const { getProjectsDir, isProjectsDirConfigured } = require(path.join(SCRIPTS_LIB, 'projects-root.js'));
+const { isProjectsDirConfigured, projectRepoPath } = require(path.join(SCRIPTS_LIB, 'projects-root.js'));
 const { getVaultRoot } = require(path.join(SCRIPTS_LIB, 'vault-root.js'));
 
 const args = process.argv.slice(2);
@@ -281,8 +281,7 @@ if (folderForm) {
   fs.writeFileSync(prdPath, fm + '\n' + body, 'utf-8');
   console.log(`Created: ${prdPath}`);
 }
-const projectsRoot = getProjectsDir();
-console.log(`Folder join key: ${folder} → ${path.join(projectsRoot, folder)}/`);
+console.log(`Folder join key: ${folder} → ${projectRepoPath(folder)}/`);
 if (!isProjectsDirConfigured()) {
   console.log(`(projects root defaults to ~/code — set BRAYNEE_PROJECTS_DIR if your repos live elsewhere)`);
 }

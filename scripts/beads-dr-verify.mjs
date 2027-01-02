@@ -53,6 +53,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { beadsRepos, isNamed, backupDestination, localBackupDir } = require('../hooks/lib/code-repos.js');
 
 const argv = process.argv.slice(2);
 const flag = (n) => argv.includes(n);
@@ -61,10 +65,11 @@ const opt = (n, d) => { const i = argv.indexOf(n); return i >= 0 && argv[i + 1] 
 if (flag('--help') || flag('-h') || (!flag('--all') && !opt('--repo', null))) {
   console.log(`beads-dr-verify — prove a beads backup restores (cp-uif3.2)
 
-  node scripts/beads-dr-verify.mjs --repo <name>     verify one repo's backup
+  node scripts/beads-dr-verify.mjs --repo <name>     verify one repo's backup (name or path)
   node scripts/beads-dr-verify.mjs --all             verify every configured backup
 
-  --root <dir>    code root (default ~/code)
+  --root <dir>    only the repos directly in this folder (default: every repo
+                  braynee has worked in, plus the projects folder)
   --dest <dir>    backup root (default ~/beads-backups)
   --limit <n>     with --all, stop after n repos
   --json          machine-readable output
@@ -75,7 +80,7 @@ because a bare 'bd backup restore --force' overwrites the LIVE database.`);
   process.exit(flag('--help') || flag('-h') ? 0 : 1);
 }
 
-const ROOT = path.resolve(opt('--root', path.join(os.homedir(), 'code')));
+const ROOT = opt('--root', null);
 const DEST_ROOT = path.resolve(opt('--dest', path.join(os.homedir(), 'beads-backups')));
 const ONE = opt('--repo', null);
 const LIMIT = Number(opt('--limit', '0')) || 0;
@@ -130,10 +135,11 @@ function dbCount(dir) {
   }
 }
 
+// Ask bd where this repo's backup goes: two repos can share a folder name, and
+// checking one against the other's backup would report a false failure.
 function backupSourceFor(repo) {
-  const name = path.basename(repo);
-  const external = path.join(DEST_ROOT, name);
-  if (fs.existsSync(external) && fs.readdirSync(external).length) return external;
+  const external = localBackupDir(backupDestination(bd(['backup', 'status'], repo, 30000).out));
+  if (external && fs.existsSync(external) && fs.readdirSync(external).length) return external;
   const inProject = path.join(repo, '.beads', 'backup');
   if (fs.existsSync(inProject) && fs.readdirSync(inProject).length) return inProject;
   return null;
@@ -199,17 +205,12 @@ function verify(repo) {
   }
 }
 
-let repos = [];
+let repos = beadsRepos(ROOT);
 if (ONE) {
-  repos = [path.join(ROOT, ONE)];
+  repos = repos.filter((p) => isNamed(p, ONE));
+  if (!repos.length) { console.error(`no beads repo named ${ONE}`); process.exit(1); }
 } else {
-  try {
-    repos = fs.readdirSync(ROOT, { withFileTypes: true })
-      .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
-      .map((e) => path.join(ROOT, e.name))
-      .filter((p) => fs.existsSync(path.join(p, '.beads')))
-      .filter((p) => backupSourceFor(p));
-  } catch { repos = []; }
+  repos = repos.filter((p) => backupSourceFor(p));
   if (LIMIT) repos = repos.slice(0, LIMIT);
 }
 

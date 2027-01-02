@@ -14,6 +14,7 @@ This script handles settings that can't be expressed in hooks.json:
 """
 
 import json
+import re
 import sys
 import argparse
 from pathlib import Path
@@ -175,6 +176,20 @@ def cmd_apply(args):
         print("\nNothing changed.")
 
 
+# The scope these two rules shipped with loads them only under a folder that is
+# literally named code. An installed copy keeps the user's text and gets the
+# template's scope; a scope the user changed is left alone.
+OLD_SCOPE = re.compile(rb'\A(---\r?\n)paths:\r?\n\s*-\s*"\*\*/code/\*\*"\r?\n(---)')
+
+
+def with_new_scope(installed: bytes, template: bytes) -> bytes | None:
+    """`installed` with the template's paths:, or None when its scope is not the old one."""
+    scope = re.match(rb"\A---\r?\n(paths:\r?\n.*?)---", template, re.S)
+    if not scope or not OLD_SCOPE.match(installed):
+        return None
+    return OLD_SCOPE.sub(lambda m: m[1] + scope[1] + m[2], installed, count=1)
+
+
 def cmd_rules(args):
     """Provision ~/.claude/rules/ with generic universal templates.
 
@@ -202,7 +217,9 @@ def cmd_rules(args):
     actions = []
     for tpl in templates:
         dest = RULES_DIR / tpl.name
-        if dest.exists() and not force:
+        if dest.exists() and not force and with_new_scope(dest.read_bytes(), tpl.read_bytes()):
+            actions.append(("rescope", tpl, dest))
+        elif dest.exists() and not force:
             actions.append(("skip-existing", tpl, dest))
         elif dest.exists() and force:
             actions.append(("overwrite", tpl, dest))
@@ -210,18 +227,21 @@ def cmd_rules(args):
             actions.append(("create", tpl, dest))
 
     for action, tpl, dest in actions:
-        symbol = {"create": "○", "overwrite": "↻", "skip-existing": "✓"}[action]
+        symbol = {"create": "○", "overwrite": "↻", "rescope": "↻", "skip-existing": "✓"}[action]
         verb = {
             "create": "would create" if dry_run else "created",
             "overwrite": "would OVERWRITE" if dry_run else "overwrote",
+            "rescope": ("would load" if dry_run else "now loads") + " for code files in any folder (text unchanged)",
             "skip-existing": "exists (use --force to overwrite)",
         }[action]
         print(f"  {symbol}  {dest.name} — {verb}")
         if not dry_run and action in ("create", "overwrite"):
             dest.write_bytes(tpl.read_bytes())
+        elif not dry_run and action == "rescope":
+            dest.write_bytes(with_new_scope(dest.read_bytes(), tpl.read_bytes()))
 
     if dry_run:
-        any_pending = any(a[0] in ("create", "overwrite") for a in actions)
+        any_pending = any(a[0] != "skip-existing" for a in actions)
         print("\nRun with --yes to apply." if any_pending else "\nNothing to add.")
     else:
         print(f"\nRules in {RULES_DIR}")

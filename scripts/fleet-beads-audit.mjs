@@ -19,13 +19,19 @@
  *                                      [--repo <name>] [--json]
  *
  *   --only untrack|config|export   restrict --write to one fix class
- *   --repo <name>                  restrict to one repo (repeatable)
+ *   --repo <name>                  restrict to one repo, by name or path (repeatable)
+ *   --root <dir>                   only the repos directly in this folder (default:
+ *                                  every repo braynee has worked in, plus the
+ *                                  projects folder)
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import os from 'node:os';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { beadsRepos, isNamed } = require('../hooks/lib/code-repos.js');
 
 const argv = process.argv.slice(2);
 const flag = (name) => argv.includes(name);
@@ -39,7 +45,7 @@ const multi = (name) => {
   return out;
 };
 
-const ROOT = path.resolve(opt('--root', path.join(os.homedir(), 'code')));
+const ROOT = opt('--root', null);
 const WRITE = flag('--write');
 const AS_JSON = flag('--json');
 const ONLY = opt('--only', null);
@@ -136,17 +142,7 @@ function dbIssueCount(repo) {
 }
 
 function discover() {
-  let entries;
-  try {
-    entries = fs.readdirSync(ROOT, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  return entries
-    .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
-    .map((e) => path.join(ROOT, e.name))
-    .filter((p) => fs.existsSync(path.join(p, '.beads')))
-    .filter((p) => !ONLY_REPOS.length || ONLY_REPOS.includes(path.basename(p)));
+  return beadsRepos(ROOT).filter((p) => !ONLY_REPOS.length || ONLY_REPOS.some((name) => isNamed(p, name)));
 }
 
 function inspect(repo) {
@@ -316,7 +312,7 @@ if (AS_JSON) {
 }
 
 const tally = (p) => rows.filter((r) => r.problems.includes(p)).length;
-console.log(`beads repos under ${ROOT}: ${rows.length}`);
+console.log(`beads repos${ROOT ? ` under ${ROOT}` : ''}: ${rows.length}`);
 console.log(`  NO-CONFIG (never bd init'ed, cannot self-heal): ${tally('NO-CONFIG')}`);
 console.log(`  EXPORT-OFF (has config, export.auto != true):   ${tally('EXPORT-OFF')}`);
 console.log(`  TRACKED   (issues.jsonl is git-tracked):        ${tally('TRACKED')}`);

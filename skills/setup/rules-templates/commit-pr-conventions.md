@@ -1,6 +1,14 @@
 ---
 paths:
-  - "**/code/**"
+  - "**/*.{ts,tsx,js,jsx,mjs,cjs,vue,svelte,astro,css,scss}"
+  - "**/*.{py,go,rs,java,kt,rb,php,ex,exs,dart,scala,clj,swift,cs,csproj,sln}"
+  - "**/*.{c,h,cpp,cc,hpp,sh,bash,ps1,psm1,sql,lua,r,jl,hs,zig,sol,tf}"
+  - "**/{package,tsconfig,deno,composer}.json"
+  - "**/deno.jsonc"
+  - "**/{pyproject,Cargo}.toml"
+  - "**/{requirements.txt,setup.cfg,Pipfile,go.mod,pom.xml,Gemfile,pubspec.yaml,CMakeLists.txt,Makefile}"
+  - "**/{build.gradle,build.gradle.kts,build.sbt}"
+  - "**/.beads/**"
 ---
 
 # Commits & PRs — one change, one story

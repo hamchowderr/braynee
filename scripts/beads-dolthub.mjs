@@ -32,7 +32,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const core = require('./lib/dolthub-sync-core.js');
-const { getProjectsDir } = require('./lib/projects-root.js');
+const { beadsRepos, isNamed } = require('../hooks/lib/code-repos.js');
 const bdJsonLib = require('../hooks/lib/bd-json.js');
 
 const argv = process.argv.slice(2);
@@ -56,7 +56,8 @@ if (flag('--help') || flag('-h')) {
                      safe with ONE writer per database: bd warns that concurrent
                      pushes can corrupt a remote.
   --public           create public databases (default private)
-  --root <dir>       projects root (default: BRAYNEE_PROJECTS_DIR, else ~/code)
+  --root <dir>       only the repos directly in this folder (default: every repo
+                     braynee has worked in, plus the projects folder)
   --dry-run          say what would happen, change nothing
   --json             machine-readable output
 
@@ -64,7 +65,8 @@ Repos with dolt.local-only set, or an origin pointing elsewhere, are never touch
   process.exit(0);
 }
 
-const ROOT = path.resolve(opt('--root', getProjectsDir()));
+const ROOT = opt('--root', null);
+const WHERE = ROOT ? `under ${path.resolve(ROOT)}` : 'among the repos braynee has worked in';
 const ONLY = multi('--repo');
 const ENABLE = flag('--enable');
 const PUSH = flag('--push');
@@ -117,13 +119,7 @@ function inspect(repo) {
 }
 
 function discover() {
-  let entries = [];
-  try { entries = fs.readdirSync(ROOT, { withFileTypes: true }); } catch { return []; }
-  return entries
-    .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
-    .map((e) => path.join(ROOT, e.name))
-    .filter((p) => fs.existsSync(path.join(p, '.beads')))
-    .filter((p) => (ONLY.length ? ONLY.includes(path.basename(p)) : true));
+  return beadsRepos(ROOT).filter((p) => !ONLY.length || ONLY.some((name) => isNamed(p, name)));
 }
 
 async function createDatabase(owner, name) {
@@ -153,12 +149,11 @@ const note = (repo, status, msg) => { results.push({ repo, status, msg }); if (!
 
 async function main() {
   if (bd(['version'], process.cwd(), 15000).missing) die('bd is not on PATH');
-  if (!AS_JSON) console.log(`beads-dolthub: ${mutating ? (ENABLE ? 'enable' : PUSH ? 'push' : 'disable') : 'audit'} under ${ROOT}${DRY ? ' (dry run)' : ''}`);
+  if (!AS_JSON) console.log(`beads-dolthub: ${mutating ? (ENABLE ? 'enable' : PUSH ? 'push' : 'disable') : 'audit'} ${WHERE}${DRY ? ' (dry run)' : ''}`);
   const repos = discover();
-  if (!repos.length) die(`no beads repos found under ${ROOT}${ONLY.length ? ` matching ${ONLY.join(', ')}` : ''}`);
+  if (!repos.length) die(`no beads repos found ${WHERE}${ONLY.length ? ` matching ${ONLY.join(', ')}` : ''}`);
   if (ONLY.length) {
-    const found = new Set(repos.map((r) => path.basename(r)));
-    for (const name of ONLY) if (!found.has(name)) note(name, 'missing', `no ${path.join(ROOT, name, '.beads')}`);
+    for (const name of ONLY) if (!repos.some((r) => isNamed(r, name))) note(name, 'missing', `no beads repo of that name ${WHERE}`);
   }
   if ((ENABLE || PUSH) && !DRY && !haveDoltCreds()) die('no Dolt credentials: run `dolt login` once (or `dolt creds import`)');
 

@@ -1,13 +1,12 @@
 import { execSync } from 'child_process';
-import { existsSync, readdirSync } from 'fs';
-import { join } from 'path';
+import { basename, join } from 'path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-// Shared projects-root resolver: scripts/lib/. This file is at
+// The list of repos with beads: hooks/lib/. This file is at
 // skills/settings-viewer/scripts/data/ → up 4 to plugin root.
-const { getProjectsDir } = require(
-  join(import.meta.dirname, '..', '..', '..', '..', 'scripts', 'lib', 'projects-root.js')
+const { beadsRepos } = require(
+  join(import.meta.dirname, '..', '..', '..', '..', 'hooks', 'lib', 'code-repos.js')
 );
 
 function parseBdLine(line) {
@@ -38,16 +37,12 @@ function getCurrentBdUser() {
 }
 
 export async function loadBeadsStats() {
-  const codeDir = getProjectsDir();
   const currentUser = getCurrentBdUser();
   let workspaces = 0, totalOpen = 0, assignedToMe = 0;
   const projectsData = [];
 
   try {
-    for (const d of readdirSync(codeDir, { withFileTypes: true })) {
-      if (!d.isDirectory()) continue;
-      const projDir = join(codeDir, d.name);
-      if (!existsSync(join(projDir, '.beads'))) continue;
+    for (const projDir of beadsRepos()) {
       workspaces++;
       try {
         const openOut  = execSync('bd list --flat --limit 0',       { cwd: projDir, timeout: 8000, windowsHide: true }).toString();
@@ -86,7 +81,7 @@ export async function loadBeadsStats() {
         totalOpen    += openIssues.length;
         assignedToMe += myCount;
         projectsData.push({
-          name: d.name,
+          name: basename(projDir),
           open: openIssues.length,
           closed: closedIssues.length,
           total: openIssues.length + closedIssues.length,

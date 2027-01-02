@@ -369,6 +369,9 @@ function isSessionCodeContext(stdin) {
 }
 
 module.exports = {
+  EXACT_MANIFESTS,
+  SOURCE_EXTS,
+  isInsideObsidianVault,
   findCodeRoot,
   findBeadsRoot,
   findGitRoot,
