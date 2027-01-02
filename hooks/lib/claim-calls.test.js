@@ -127,6 +127,11 @@ test('a bd that hangs is given up on, and the claim is told what was not checked
   assert.match(r.stdout, /lab-1 was not checked for a plan, execution metadata or another session holding it, the owner's approval/);
   assert.ok(ms < 10_000, `took ${ms} ms`);
 });
+test('a bd that answers with errors is left to speak for itself', () => {
+  const r = before(repo({ fail: ['list', 'lint', 'show'] }));
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(r.stdout, '');
+});
 test('an unknown issue is left to bd, without a note', () => {
   assert.strictEqual(before(repo({ list: [], fail: ['show'] })).stdout, '');
 });

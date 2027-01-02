@@ -44,8 +44,8 @@
 // issues are read a second time only after a pull.
 //
 // Fails OPEN: if bd is missing, errors, times out, prints something that is not
-// JSON, or does not know the id, the claim goes through, with a note naming what
-// was not checked. This gate exists to stop a plan-less claim, never to stand
+// JSON, or does not know the id, the claim goes through. When bd did not answer
+// in time, a note names what was not checked. This gate exists to stop a plan-less claim, never to stand
 // between the user and a broken bd.
 //
 // Escape hatch: BRAYNEE_CLAIM_GATE=off.
@@ -389,8 +389,11 @@ function releasedFirst(command, id) {
 // command cannot outlive the hook's hooks.json timeout (cp-szoa).
 const BUDGET_MS = 7_000;
 
+// Parsed output; null when bd answered with an error, undefined when it did not
+// answer in time. Only the second is worth a word: bd reports its own errors.
 async function bdJson(args, cwd, budget) {
   const r = await claimSync.bdAsync(args, cwd, budget, 6_000);
+  if (r.code === null) return undefined;
   if (r.code !== 0) return null;
   try { return bdJsonLib.parse(r.out || 'null'); } catch { return null; }
 }
@@ -469,7 +472,7 @@ async function main() {
       if (note) notes.push(note);
       if (lint) findings.push(...blockingFindings(lint, c.supplies || {}));
       // Fail open: a call that failed blocks nothing, and the note says what was missed.
-      const missed = uncheckedNote(ids, { issues: read, gates: Array.isArray(all), plan: lint });
+      const missed = uncheckedNote(ids, { issues: read || all !== undefined, gates: all !== undefined, plan: lint !== undefined });
       if (missed) { log.warn(HOOK, `not fully checked: ${ids.join(', ')}`); notes.push(missed); }
     }
 
