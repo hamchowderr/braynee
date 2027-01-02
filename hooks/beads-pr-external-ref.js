@@ -27,7 +27,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const log = require(path.join(__dirname, 'lib', 'hook-logger.js'));
-const { commandSegments } = require(path.join(__dirname, 'lib', 'git-command.js'));
+const { segmentsRun } = require(path.join(__dirname, 'lib', 'bd-calls.js'));
 const { findIssueRefs } = require(path.join(__dirname, 'lib', 'commit-format.js'));
 const { readRepoIssues } = require(path.join(__dirname, 'lib', 'read-issues-jsonl.js'));
 const { makeBudget } = require(path.join(__dirname, 'lib', 'time-budget.js'));
@@ -111,13 +111,13 @@ process.stdin.on('end', () => {
   try {
     const data = JSON.parse(input || '{}');
     const command = data.tool_input?.command || '';
-    const cwd = data.cwd || process.cwd();
-
     // Self-gate in JS, never via hooks.json `if` (CLAUDE.md), and match the
     // SHELL SEGMENT in command position so `cd repo && gh pr create` is seen —
     // the cp-fznk hole that made the main-branch guard bypassable.
-    const prSeg = commandSegments(command).find((s) => /^gh\s+pr\s+create\b/i.test(s));
+    const prSeg = segmentsRun(command, data.cwd || process.cwd(), data.tool_name)
+      .find((s) => /^gh\s+pr\s+create\b/i.test(s.text));
     if (!prSeg) process.exit(0);
+    const cwd = prSeg.dir;   // the repo gh ran in (cp-u84r)
 
     if (!fs.existsSync(path.join(cwd, '.beads'))) process.exit(0);
 

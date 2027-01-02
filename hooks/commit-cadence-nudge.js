@@ -14,6 +14,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const log = require(path.join(__dirname, 'lib', 'hook-logger.js'));
+const { bdCalls, statusChange } = require(path.join(__dirname, 'lib', 'bd-calls.js'));
+const { bdSucceeded } = require(path.join(__dirname, 'lib', 'bd-command-result.js'));
 
 const HOOK = 'commit-cadence-nudge';
 const STATE_FILE = path.join(os.homedir(), '.claude', 'braynee-issue-counter.json');
@@ -41,14 +43,13 @@ process.stdin.on('data', c => { input += c; });
 process.stdin.on('end', () => {
   try {
     const data = JSON.parse(input || '{}');
-    const cmd = (data.tool_input?.command || '').trim();
-    const cwd = data.cwd || process.cwd();
+    const call = bdCalls(data.tool_input?.command, data.cwd || process.cwd(), data.tool_name)
+      .map((c) => ({ ...statusChange(c.args), dir: c.dir }))
+      .find((c) => c.newStatus === 'closed');
+    if (!call || !bdSucceeded(data)) process.exit(0);
+    const { issueId } = call;
 
-    const closeMatch = cmd.match(/^bd\s+(?:close\s+([\w.-]+)|update\s+([\w.-]+).*--status\s+closed)/);
-    if (!closeMatch) process.exit(0);
-    const issueId = closeMatch[1] || closeMatch[2];
-
-    const repoRoot = run('git rev-parse --show-toplevel', { cwd });
+    const repoRoot = run('git rev-parse --show-toplevel', { cwd: call.dir });
     if (!repoRoot) process.exit(0);
 
     const headSha = run('git rev-parse HEAD', { cwd: repoRoot });
