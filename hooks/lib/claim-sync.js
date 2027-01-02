@@ -245,4 +245,4 @@ function takeNote(tokens, commandMs = 0) {
   } catch { return {}; }
 }
 
-module.exports = { TOKEN_KEY, BUDGET_MS, tokensFor, tokenOf, heldByOthers, lostTo, heldMessage, lostMessage, unconfirmedMessage, bd, read, inTurn, turnFile, remoteFromFile, remoteState, show, pull, saveNote, takeNote };
+module.exports = { TOKEN_KEY, BUDGET_MS, tokensFor, tokenOf, heldByOthers, lostTo, heldMessage, lostMessage, unconfirmedMessage, bd, read, inTurn, turnFile, embeddedStateFile, remoteFromFile, remoteState, show, pull, saveNote, takeNote };
