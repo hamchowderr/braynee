@@ -125,8 +125,8 @@ const ASK_AGAIN_MS = 2_500;
 
 /** Run a READ without waiting for it, so two can run together: most of a bd call is
  *  the program starting, which overlaps. Same result as bd(). Never for a write:
- *  the command may run twice. */
-function read(args, cwd, budget, cap = 8_000) {
+ *  the command may run twice, unless `again` is false. */
+function read(args, cwd, budget, cap = 8_000, again = true) {
   const timeout = budget.allow(cap);
   if (timeout === null || !mayRun(cwd)) return Promise.resolve({ code: null, out: '' });
   return new Promise((resolve) => {
@@ -148,7 +148,7 @@ function read(args, cwd, budget, cap = 8_000) {
       children.push(child);
     };
     start();
-    if (timeout > ASK_AGAIN_MS) timers.push(setTimeout(start, ASK_AGAIN_MS));
+    if (again && timeout > ASK_AGAIN_MS) timers.push(setTimeout(start, ASK_AGAIN_MS));
     timers.push(setTimeout(() => finish({ code: null, out: '' }), timeout));
   });
 }

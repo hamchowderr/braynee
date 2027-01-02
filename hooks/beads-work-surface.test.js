@@ -28,6 +28,7 @@ function start(cfg) {
   execFileSync('git', ['init', '-q', dir]);
   fs.writeFileSync(path.join(dir, 'package.json'), '{}');
   fs.writeFileSync(path.join(dir, '.beads', 'config.yaml'), '');
+  if (cfg.file) fs.writeFileSync(path.join(dir, '.beads', 'issues.jsonl'), cfg.file.map((i) => JSON.stringify({ _type: 'issue', ...i })).join('\n'));
   fs.writeFileSync(path.join(bin, 'cfg.json'), JSON.stringify(cfg));
   fs.writeFileSync(path.join(bin, 'fake-bd.js'), FAKE_BD);
   fs.writeFileSync(path.join(bin, 'bd.cmd'), `@"${process.execPath}" "${path.join(bin, 'fake-bd.js')}" %*\r\n`);
@@ -43,34 +44,56 @@ function start(cfg) {
 }
 const OPEN = { id: 'lab-1', title: 'one', status: 'open', priority: 1 };
 const MINE = { id: 'lab-2', title: 'two', status: 'in_progress', priority: 1 };
+const WAITS = { id: 'lab-4', title: 'four', status: 'open', priority: 0, dependencies: [{ type: 'blocks', depends_on_id: 'lab-2' }] };
+const DONE = { id: 'lab-5', title: 'five', status: 'closed' };
 const SLOT = { id: 'lab-3', title: 'slot', status: 'in_progress', labels: ['gt:slot'] };
 
 let pass = 0; const fails = [];
 const test = (name, fn) => { try { fn(); pass++; } catch (e) { fails.push(`${name}: ${e.message}`); } };
 
-// First, so the slow stand-in has ended before the folders are deleted.
-test('a bd that never answers: the session is told, within 10 seconds', () => {
-  const r = start({ wait: { list: 11000, ready: 11000 } });
-  assert.match(r.stdout, /did not answer in time, so the claimed and ready issues in `shop` are not shown/);
+const SAVED = /from the copy saved \d{4}-\d\d-\d\d \d\d:\d\d\. Later changes are not in it/;
+// First, so the slow stand-ins have ended before the folders are deleted.
+test('a slow bd: the saved list is shown in time, with its age', () => {
+  const r = start({ wait: { list: 11000 }, file: [OPEN, DONE] });
+  assert.match(r.stdout, /Ready \(unblocked\) work:\n\n {2}\[lab-1\] \(P1\) one\n/);
+  assert.match(r.stdout, SAVED);
+  assert.ok(r.ms < 10_000, `took ${r.ms} ms`);
+  assert.strictEqual(r.calls.length, 1, r.calls.join('; '));
+});
+test('a slow bd with claimed work in the saved list', () => {
+  const r = start({ wait: { list: 7000 }, file: [OPEN, MINE] });
+  assert.match(r.stdout, /\[lab-2\] two/);
+  assert.match(r.stdout, SAVED);
+});
+test('a slow bd and no saved list: the session is told', () => {
+  const r = start({ wait: { list: 7000 } });
+  assert.match(r.stdout, /Work Not Listed[\s\S]*run `bd list --status in_progress` and `bd ready`/);
   assert.doesNotMatch(r.stdout, /No Ready Work|No Claimed Work/);
-  assert.ok(r.ms < 10_500, `took ${r.ms} ms`);
 });
-test('the reads run together, so a slow bd still gives the list', () => {
-  const r = start({ wait: { list: 2000, ready: 2000 }, list: [OPEN], ready: [OPEN] });
-  assert.match(r.stdout, /Ready \(unblocked\) work:\n\n {2}\[lab-1\] \(P1\) one/);
-  assert.ok(r.ms < 3900, `took ${r.ms} ms`);
-  assert.strictEqual(r.calls.length, 2, r.calls.join('; '));
+test('a bd that fails: the saved list, or the session is told', () => {
+  assert.match(start({ fail: 'list', file: [OPEN] }).stdout, /\[lab-1\][\s\S]*copy saved/);
+  assert.match(start({ fail: 'list' }).stdout, /Work Not Listed/);
 });
-test('claimed work comes first, without waiting to hear what is ready', () => {
-  const r = start({ list: [OPEN, MINE, SLOT], ready: [OPEN] });
+test('bd answers: its list wins over the saved one, without a note on age', () => {
+  const r = start({ list: [OPEN], file: [OPEN, MINE] });
+  assert.match(r.stdout, /No Claimed Work/);
+  assert.doesNotMatch(r.stdout, /copy saved/);
+  assert.match(r.stderr, /0 in progress · 1 ready · 1 open/);
+  assert.strictEqual(r.calls.length, 1, r.calls.join('; '));
+});
+test('claimed work comes first', () => {
+  const r = start({ list: [OPEN, MINE, SLOT] });
   assert.match(r.stdout, /You have 1 claimed issue in `shop`:\n\n {2}\[lab-2\] two/);
   assert.match(r.stderr, /1 in progress · 1 open/);
 });
-test('a merge slot is not work', () => {
-  assert.match(start({ list: [SLOT], ready: [{ ...SLOT, status: 'open' }] }).stdout, /No Ready Work/);
+test('an issue behind unfinished work is not offered', () => {
+  const r = start({ list: [OPEN, WAITS, { ...MINE, status: 'blocked' }] });
+  assert.match(r.stdout, /\[lab-1\]/);
+  assert.doesNotMatch(r.stdout, /lab-4/);
 });
-test('a bd that answers with an error is not a slow one', () => {
-  assert.match(start({ fail: 'ready', list: [OPEN] }).stdout, /No Ready Work/);
+test('a merge slot is not work, and neither is an empty list', () => {
+  assert.match(start({ list: [{ ...SLOT, status: 'open' }] }).stdout, /No Ready Work/);
+  assert.match(start({ list: [] }).stdout, /No Ready Work/);
 });
 
 for (const d of made) try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* a temp folder Windows still holds */ }

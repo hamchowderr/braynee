@@ -11,6 +11,7 @@
 //   mainRepoRoot(dir) → the main checkout's folder, or `dir` unchanged when
 //                       it is not a linked worktree.
 
+const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
@@ -42,8 +43,14 @@ function fromPath(dir) {
   return m ? dir.slice(0, m.index) : null;
 }
 
+// A linked worktree has a `.git` file; a `.git` folder is a checkout of its own.
+// Seeing that saves two git calls on every start.
+function ownCheckout(dir) {
+  try { return fs.statSync(path.join(dir, '.git')).isDirectory() && !fromPath(dir); } catch { return false; }
+}
+
 function mainRepoRoot(dir) {
-  if (!dir) return dir;
+  if (!dir || ownCheckout(dir)) return dir;
   return fromGit(dir) || fromPath(dir) || dir;
 }
 

@@ -9,11 +9,15 @@
 // `~/.claude/CLAUDE.md`. It does not block — it informs. Claude is expected to
 // ask the user before invoking the beads task-agent or claiming work.
 
+const fs = require('fs');
 const path = require('path');
 const bdJsonLib = require(path.join(__dirname, 'lib', 'bd-json.js'));
 const log = require(path.join(__dirname, 'lib', 'hook-logger.js'));
 const { read } = require(path.join(__dirname, 'lib', 'claim-sync.js'));
 const { makeBudget } = require(path.join(__dirname, 'lib', 'time-budget.js'));
+const { readRepoIssues, isOpen } = require(path.join(__dirname, 'lib', 'read-issues-jsonl.js'));
+const { readyWork, SYSTEM_TYPES } = require(path.join(__dirname, 'lib', 'ready-work.js'));
+const { mainRepoRoot } = require(path.join(__dirname, 'lib', 'worktree-root.js'));
 const { findCodeRoot, findBeadsRoot, sessionDir } = require(path.join(__dirname, 'lib', 'is-code-context.js'));
 
 const HOOK = 'beads-work-surface';
@@ -24,26 +28,41 @@ const HOOK = 'beads-work-surface';
 // claimed issue (cp-uif3.5). Filtered in JS, not with `--exclude-label`, so an
 // older bd without that flag still gets a surface.
 function isWorkIssue(i) {
-  return !!i && !(Array.isArray(i.labels) && i.labels.includes('gt:slot'));
+  return !!i && !SYSTEM_TYPES.has(i.issue_type) && !(Array.isArray(i.labels) && i.labels.includes('gt:slot'));
 }
 
-// Three sessions starting together wait in line for one database, and three reads
-// one after another passed the hook's 20 s on Windows, where Claude Code stops it
-// without a word (cp-aek8.18). So: two reads at once, and a limit of our own that
-// leaves time to say the list is missing.
-const BUDGET_MS = 9_000;
+// Sessions starting together leave a laptop so short of memory that bd needs up to
+// 20 s just to start (Windows, three at once, 2027-01-02). So: one call, a short
+// limit, and then the copy bd saves in the repo, which needs no program at all.
+// That copy comes second because bd writes it at most once a minute, so the last
+// change can be missing from it. cp-aek8.18.
+const BUDGET_MS = 5_000;
+const LIST = 'list --status open,in_progress,blocked,deferred --include-gates -n 0 --json';
 
-/** The issues, [] when bd answered with an error, null when it did not answer. */
-async function issues(args, cwd, budget) {
-  const r = await read(args, cwd, budget, BUDGET_MS);
-  if (r.code === null) return null;
-  if (r.code !== 0) return [];
-  try {
-    return bdJsonLib.parse(r.out).filter(isWorkIssue);
-  } catch (e) {
-    log.debug(HOOK, `bd ${args.split(' ')[0]} answer not readable: ${e && e.message}`);
-    return [];
+/** { all, saved }: the unfinished issues, and when the copy used was written (null
+ *  when bd itself answered). Null when neither is there. */
+async function unfinished(cwd) {
+  const r = await read(LIST, cwd, makeBudget(BUDGET_MS), BUDGET_MS, false);
+  if (r.code === 0) {
+    try {
+      const all = bdJsonLib.parse(r.out);
+      if (all === null || Array.isArray(all)) return { all: all || [], saved: null };
+    } catch (e) { log.debug(HOOK, `list parse failed: ${e && e.message}`); }
   }
+  for (const root of [mainRepoRoot(cwd), cwd]) {
+    try {
+      const saved = fs.statSync(path.join(root, '.beads', 'issues.jsonl')).mtime;
+      log.info(HOOK, `bd gave no list (${r.code === null ? 'late' : `exit ${r.code}`}), using the saved copy`);
+      return { all: readRepoIssues(cwd).filter(isOpen), saved };
+    } catch { /* no copy here; try the next place */ }
+  }
+  return null;
+}
+
+/** 2027-01-02 09:14, on this computer's clock. */
+function when(d) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
 // Terminal banner — multi-line, visible to the user before they type.
@@ -92,22 +111,32 @@ process.stdin.on('end', async () => {
 
     log.info(HOOK, `start cwd=${projectName}`);
 
-    const budget = makeBudget(BUDGET_MS);
-    const [live, ready] = await Promise.all([
-      issues('list --status open,in_progress -n 0 --json', beadsRoot, budget),
-      issues('ready --json --limit 5', beadsRoot, budget),
-    ]);
-    const openCount = live ? live.filter((i) => i.status === 'open').length : '?';
+    const found = await unfinished(beadsRoot);
+    if (!found) {
+      log.warn(HOOK, 'no answer from bd and no saved copy');
+      process.stdout.write(
+        `## Beads — Work Not Listed\n\n` +
+        `bd did not give the list of issues in \`${projectName}\`, so claimed and ready work is not shown here. ` +
+        `**Before changing any code:** run \`bd list --status in_progress\` and \`bd ready\`.\n`
+      );
+      process.stderr.write(banner(projectName, `bd did not answer`, [], `See the work with: bd ready`));
+      process.exit(0);
+    }
+    const work = found.all.filter(isWorkIssue);
+    const openCount = work.filter((i) => i.status === 'open').length;
+    const age = found.saved
+      ? `\nbd gave no answer in time, so this comes from the copy saved ${when(found.saved)}. Later changes are not in it: run \`bd show <id>\` before relying on a status.\n`
+      : '';
 
     // In-progress check first — if something is claimed, no surface needed.
-    const inProgress = (live || []).filter((i) => i.status === 'in_progress');
+    const inProgress = work.filter((i) => i.status === 'in_progress');
     if (inProgress.length > 0) {
       const list = inProgress.map(i => `  [${i.id}] ${i.title}`).join('\n');
       process.stdout.write(
         `## Beads — In-Progress\n\n` +
         `You have ${inProgress.length} claimed issue${inProgress.length === 1 ? '' : 's'} in \`${projectName}\`:\n\n` +
         list + `\n\n` +
-        `Resume work on the most relevant one. Use \`bd show <id>\` for full context.\n`
+        `Resume work on the most relevant one. Use \`bd show <id>\` for full context.\n` + age
       );
       // Banner visible to the user in the terminal — multi-line so they
       // can see WHAT they're working on, not just the count.
@@ -121,20 +150,8 @@ process.stdin.on('end', async () => {
       process.exit(0);
     }
 
-    // Nothing is known to be free or claimed until both reads answered.
-    if (!live || !ready) {
-      const missed = [!live && 'claimed', !ready && 'ready'].filter(Boolean).join(' and ');
-      log.warn(HOOK, `bd did not answer in time (${missed})`);
-      process.stdout.write(
-        `## Beads — Work Not Listed\n\n` +
-        `bd did not answer in time, so the ${missed} issues in \`${projectName}\` are not shown here. ` +
-        `**Before changing any code:** run \`bd list --status in_progress\` and \`bd ready\`.\n`
-      );
-      process.stderr.write(banner(projectName, `bd did not answer in time`, [], `See the work with: bd ready`));
-      process.exit(0);
-    }
-
     // Nothing in_progress — surface ready work.
+    const ready = readyWork(found.all).filter(isWorkIssue).slice(0, 5);
     const readyCount = ready.length;
     const readyList = ready.map(i => `  [${i.id}] (P${i.priority ?? '?'}) ${i.title}`).join('\n');
 
@@ -144,7 +161,7 @@ process.stdin.on('end', async () => {
         `No in_progress issue in \`${projectName}\`. Ready (unblocked) work:\n\n` +
         readyList + `\n\n` +
         `**Before changing any code:** ask the user which to claim, or offer to invoke the beads \`task-agent\` to autonomously work the queue. ` +
-        `Claim atomically with \`bd update <id> --claim\`. Do not start coding without a claimed issue.\n`
+        `Claim atomically with \`bd update <id> --claim\`. Do not start coding without a claimed issue.\n` + age
       );
       // Multi-line banner showing top ready issues with priority.
       const bannerLines = ready.slice(0, 5).map(i =>
@@ -161,7 +178,7 @@ process.stdin.on('end', async () => {
         `## Beads — No Ready Work\n\n` +
         `\`${projectName}\` has no in_progress and no ready issues.\n\n` +
         `**Before changing any code:** ask the user what to work on. Once they answer, \`bd create "<title>" --design "<how + trade-off>" --acceptance "<verifiable outcomes>"\` and \`bd update <id> --claim\`. ` +
-        `Do not invent work or start coding without a claimed issue.\n`
+        `Do not invent work or start coding without a claimed issue.\n` + age
       );
       process.stderr.write(banner(
         projectName,
