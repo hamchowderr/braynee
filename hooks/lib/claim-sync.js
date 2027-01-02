@@ -20,7 +20,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execSync } = require('child_process');
+const { execSync, exec } = require('child_process');
 const bdJson = require(path.join(__dirname, 'bd-json.js'));
 const { overCap } = require(path.join(__dirname, 'dolt-guard.js'));
 
@@ -29,6 +29,8 @@ const TOKEN_KEY = 'claim_token';
 // budget per run, spent down by every bd call. Measured against DoltHub
 // (2026-12-27, bd 1.4.2): pull 2-3 s, push 2.5 s, show 0.7 s.
 const BUDGET_MS = 13_000;
+// Node stops a command whose output passes 1 MB, and an issue list gets there.
+const MAX_OUTPUT = 64 * 1024 * 1024;
 // What the gate saw is only evidence about a claim made right after it. The time
 // the claiming command itself took is added, since it may go on to run a build.
 const FRESH_MS = 5 * 60_000;
@@ -79,12 +81,35 @@ function lostMessage(ids) {
 
 // ── bd ───────────────────────────────────────────────────────────────────────
 
+// The Dolt state file of the embedded database `cwd` belongs to, or null: server
+// mode, a redirect, a worktree without its own database.
+function embeddedStateFile(cwd) {
+  if (process.env.BEADS_DIR || process.env.BEADS_DB) return null;
+  try {
+    for (let dir = path.resolve(cwd || process.cwd()); ; dir = path.dirname(dir)) {
+      const beads = path.join(dir, '.beads');
+      if (fs.existsSync(path.join(beads, 'metadata.json'))) {
+        if (fs.existsSync(path.join(beads, 'redirect'))) return null;
+        const meta = JSON.parse(fs.readFileSync(path.join(beads, 'metadata.json'), 'utf8'));
+        if (meta.dolt_mode !== 'embedded' || !meta.dolt_database) return null;
+        const file = path.join(beads, 'embeddeddolt', meta.dolt_database, '.dolt', 'repo_state.json');
+        return fs.existsSync(file) ? file : null;
+      }
+      if (fs.existsSync(path.join(dir, '.git')) || path.dirname(dir) === dir) return null;
+    }
+  } catch { return null; }
+}
+
+// bd starts no Dolt server for an embedded database, so the server cap has nothing
+// to guard there, and counting servers costs 0.4 s on Windows.
+const mayRun = (cwd) => !!embeddedStateFile(cwd) || !overCap();
+
 // code: bd's exit code, or null when it was not run or was cut off.
 function bd(args, cwd, budget, cap = 8_000) {
   const timeout = budget.allow(cap);
-  if (timeout === null || overCap()) return { code: null, out: '' };
+  if (timeout === null || !mayRun(cwd)) return { code: null, out: '' };
   try {
-    const out = execSync(`bd ${args}`, { cwd, timeout, encoding: 'utf8', windowsHide: true,
+    const out = execSync(`bd ${args}`, { cwd, timeout, encoding: 'utf8', windowsHide: true, maxBuffer: MAX_OUTPUT,
       stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BD_NON_INTERACTIVE: '1' } });
     return { code: 0, out: String(out || '') };
   } catch (e) {
@@ -92,22 +117,82 @@ function bd(args, cwd, budget, cap = 8_000) {
   }
 }
 
-function hasRemote(cwd, budget) {
+// A bd that finds the database taken sleeps before it tries again, longer each
+// time, and can sleep on for seconds after the database is free (4.7 s seen with
+// three sessions on Windows, 2027-01-02; a call alone takes 1.2 s). A second,
+// fresh call gets in first, so a read this slow is asked twice.
+const ASK_AGAIN_MS = 2_500;
+
+/** Run a READ without waiting for it, so two can run together: most of a bd call is
+ *  the program starting, which overlaps. Same result as bd(). Never for a write:
+ *  the command may run twice. */
+function read(args, cwd, budget, cap = 8_000) {
+  const timeout = budget.allow(cap);
+  if (timeout === null || !mayRun(cwd)) return Promise.resolve({ code: null, out: '' });
+  return new Promise((resolve) => {
+    const children = [];
+    const timers = [];
+    const finish = (result) => {
+      timers.forEach(clearTimeout);
+      resolve(result);
+      // Not exec's own timeout: that waits for the pipes, which bd still holds
+      // when only the shell around it was stopped.
+      for (const c of children) { if (c.exitCode === null) c.kill(); c.stdout.destroy(); c.stderr.destroy(); c.unref(); }
+    };
+    const start = () => {
+      const child = exec(`bd ${args}`, { cwd, encoding: 'utf8', windowsHide: true, maxBuffer: MAX_OUTPUT,
+        env: { ...process.env, BD_NON_INTERACTIVE: '1' } }, (e, stdout, stderr) => {
+        finish(e ? { code: typeof e.code === 'number' ? e.code : null, out: `${stdout || ''}${stderr || ''}` } : { code: 0, out: String(stdout || '') });
+      });
+      child.stdin.on('error', () => {}).end();
+      children.push(child);
+    };
+    start();
+    if (timeout > ASK_AGAIN_MS) timers.push(setTimeout(start, ASK_AGAIN_MS));
+    timers.push(setTimeout(() => finish({ code: null, out: '' }), timeout));
+  });
+}
+
+// An embedded database's remotes are in that file, and bd lists the same ones
+// (checked on bd 1.5.1). Reading it saves a bd call. Null when it can't answer.
+function remoteFromFile(cwd) {
+  const file = embeddedStateFile(cwd);
+  if (!file) return null;
+  try {
+    const { remotes } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return remotes && typeof remotes === 'object' ? (Object.keys(remotes).length ? 'yes' : 'none') : null;
+  } catch { return null; }
+}
+
+/** Does this database have somewhere to publish: 'yes', 'none', or 'unknown' when
+ *  bd could not say. `known` is what the gate already found out. */
+function remoteState(cwd, budget, known) {
+  const state = remoteFromFile(cwd) || (known === 'yes' || known === 'none' ? known : null);
+  if (state) return state;
   const r = bd('dolt remote list', cwd, budget, 4_000);
-  return r.code === 0 && /^\S+\s+\S+:\/\//m.test(r.out);
+  if (r.code !== 0) return 'unknown';
+  return /^\S+\s+\S+:\/\//m.test(r.out) ? 'yes' : 'none';
 }
 
 /** The issues, or null when bd could not say. */
-function show(ids, cwd, budget) {
-  const r = bd(`show ${ids.join(' ')} --json`, cwd, budget, 4_000);
+async function show(ids, cwd, budget) {
+  const r = await read(`show ${ids.join(' ')} --json`, cwd, budget, 6_000);
   if (r.code !== 0) return null;
   try { const j = bdJson.parse(r.out); return Array.isArray(j) ? j : [j]; } catch { return null; }
 }
 
-/** Get the latest issues: 'none' (no remote), 'ok' or 'failed'. */
-function pull(cwd, budget) {
-  if (!hasRemote(cwd, budget)) return 'none';
-  return bd('dolt pull', cwd, budget).code === 0 ? 'ok' : 'failed';
+/** Get the latest issues from the remote. */
+const pull = (cwd, budget) => bd('dolt pull', cwd, budget).code === 0;
+
+/** What to tell a thread whose claim could not be checked. A remote is named only
+ *  when there is one. */
+function unconfirmedMessage(remote, tokens) {
+  if (remote === 'yes') {
+    return 'braynee: could not confirm this claim on the Dolt remote, so another thread may hold it too. Before starting work, ' +
+      `run \`bd sync\`, then \`bd show <id> --json\`. It is yours only if the sync succeeds and metadata.${TOKEN_KEY} is ${tokens.own}; otherwise pick another issue.`;
+  }
+  return 'braynee: could not check this claim, so another session may hold it too. Before starting work, run `bd show <id> --json`. ' +
+    `It is yours if metadata.${TOKEN_KEY} is ${tokens.own}. If there is no ${TOKEN_KEY}, run \`bd update <id> --set-metadata ${TOKEN_KEY}=${tokens.own}\`. Otherwise pick another issue.`;
 }
 
 // ── What the gate saw, handed to the hook that runs after the claim ──────────
@@ -126,4 +211,4 @@ function takeNote(tokens, commandMs = 0) {
   } catch { return {}; }
 }
 
-module.exports = { TOKEN_KEY, BUDGET_MS, tokensFor, tokenOf, heldByOthers, lostTo, heldMessage, lostMessage, bd, hasRemote, show, pull, saveNote, takeNote };
+module.exports = { TOKEN_KEY, BUDGET_MS, tokensFor, tokenOf, heldByOthers, lostTo, heldMessage, lostMessage, unconfirmedMessage, bd, read, remoteFromFile, remoteState, show, pull, saveNote, takeNote };

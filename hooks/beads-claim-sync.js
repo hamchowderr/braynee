@@ -35,14 +35,15 @@ function idsFromOutput(raw) {
   return [...new Set(ids.length ? ids : json.slice(0, 1))].filter((id) => ID_RE.test(id));
 }
 
-// Returns { lost: [ids], mine: [ids], published }. `published` is false whenever the outcome
-// could not be confirmed, including when the time budget ran out.
-function settle(asked, cwd, tokens, note, actor, budget, failed) {
+// Returns { lost: [ids], mine: [ids], confirmed, remote }. `confirmed` is false whenever
+// the outcome could not be checked, including when the time budget ran out.
+async function settle(asked, cwd, tokens, note, actor, budget, failed) {
   const before = note.before || {};
   const lost = [];
   let ids = asked;
-  const result = (published) => ({ lost, published, mine: ids.filter((id) => !lost.includes(id)) });
-  let now = C.show(asked, cwd, budget);
+  const remote = C.remoteState(cwd, budget, (note.remotes || {})[cwd]);
+  const result = (confirmed) => ({ lost, confirmed, remote, mine: ids.filter((id) => !lost.includes(id)) });
+  let now = await C.show(asked, cwd, budget);
   if (!now) return result(false);
   if (failed) {
     now = now.filter((i) => i.status === 'in_progress');
@@ -55,14 +56,14 @@ function settle(asked, cwd, tokens, note, actor, budget, failed) {
   // --sandbox: no background push; the push below is the one that counts.
   const marked = mine.map((id) => C.bd(`--actor ${actor} --sandbox update ${id} --set-metadata ${C.TOKEN_KEY}=${tokens.own}`, cwd, budget));
   if (marked.some((r) => r.code !== 0)) return result(false);
-  if (!C.hasRemote(cwd, budget)) return result(true);
+  if (remote !== 'yes') return result(remote === 'none');
   if (C.bd('dolt push', cwd, budget).code === 0) return result(true);
 
   // Refused: someone published since the gate's pull. When that pull worked, an
   // issue can only conflict if it was changed there in the seconds since, so
   // taking the published side of a conflict gives up this claim and no older edit.
   const got = C.bd(`dolt pull${note.synced ? ' --strategy theirs' : ''}`, cwd, budget).code === 0;
-  const after = got ? C.show(mine, cwd, budget) : null;
+  const after = got ? await C.show(mine, cwd, budget) : null;
   if (!after) return result(false);
   lost.push(...after.filter((i) => C.lostTo(i, tokens)).map((i) => i.id));
   if (lost.length === ids.length) return result(true);
@@ -83,23 +84,23 @@ async function main() {
     const note = C.takeNote(tokens, p.raw.duration_ms);
     const budget = makeBudget(C.BUDGET_MS);
     const lost = [];
-    let published = true;
+    let unconfirmed = null;
     for (const c of claims) {
       const ids = (c.kind === 'ready' ? idsFromOutput(p.raw) : c.ids)
         .filter((id) => ID_RE.test(id) && (!failed || c.kind === 'ready' || id in (note.before || {})));
       if (!ids.length) continue;
-      const r = settle(ids, c.dir || p.cwd, tokens, note, actorFor(p.raw), budget, failed);
+      const r = await settle(ids, c.dir || p.cwd, tokens, note, actorFor(p.raw), budget, failed);
       lost.push(...r.lost);
       // Which parts of a failed command ran is unknown, so a push in it is not counted.
       recordClaims(tokens, r.mine, c.dir || p.cwd, p.raw.transcript_path, failed ? '' : p.toolInput.command);
-      published = published && r.published;
+      if (!r.confirmed && unconfirmed !== 'yes') unconfirmed = r.remote;
     }
     if (lost.length) {
       log.warn(HOOK, `claim lost: ${lost.join(', ')}`);
       payload.emitContext(C.lostMessage([...new Set(lost)]), p.event || 'PostToolUse');
-    } else if (!published) {
-      log.warn(HOOK, 'claim not published');
-      payload.emitContext(`braynee: could not confirm this claim on the Dolt remote, so another thread may hold it too. Before starting work, run \`bd sync\`, then \`bd show <id> --json\`. It is yours only if the sync succeeds and metadata.${C.TOKEN_KEY} is ${tokens.own}; otherwise pick another issue.`, p.event || 'PostToolUse');
+    } else if (unconfirmed) {
+      log.warn(HOOK, `claim not confirmed (remote: ${unconfirmed})`);
+      payload.emitContext(C.unconfirmedMessage(unconfirmed, tokens), p.event || 'PostToolUse');
     }
   } catch (e) {
     log.error(HOOK, `crash: ${e.message}`);
