@@ -1,4 +1,4 @@
-// How comms.py finds protonmail-cli, and that no shipped code points into one
+// How comms.py finds protonmail-cli and reads mail (test_mail_reader.py), and that no shipped code points into one
 // person's home folder (the bug that made email work on a single laptop).
 
 import assert from 'node:assert';
@@ -20,7 +20,7 @@ if (py) {
   const bin = path.join(tmp, 'bin');
   fs.mkdirSync(home); fs.mkdirSync(bin);
   const find = (env = {}) => {
-    const r = spawnSync(py, ['-c', `import sys, json; sys.path.insert(0, ${JSON.stringify(HERE)}); import comms; print(json.dumps(comms.protonmail_cmd()))`], {
+    const r = spawnSync(py, ['-c', `import sys, json; sys.path.insert(0, ${JSON.stringify(HERE)}); import mail_reader; print(json.dumps(mail_reader.protonmail_cmd()))`], {
       encoding: 'utf8', windowsHide: true,
       env: { ...process.env, PROTONMAIL_CLI: '', HOME: home, USERPROFILE: home, PYTHONDONTWRITEBYTECODE: '1', ...env },
     });
@@ -49,14 +49,18 @@ if (py) {
     assert.deepStrictEqual(find({ ...onPath, PROTONMAIL_CLI: own }), ['node', own]);
     assert.strictEqual(find({ ...onPath, PROTONMAIL_CLI: path.join(tmp, 'gone.js') }), null);
   });
-  test('without the tool, sync warns, still reads Slack and does not claim email', () => {
-    if (installed) return;
+  test('every mail provider, with sample replies', () => {
+    const r = spawnSync(py, [path.join(HERE, 'test_mail_reader.py')], { encoding: 'utf8', windowsHide: true, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
+    assert.strictEqual(r.status, 0, r.stderr || r.stdout);
+  });
+  test('without a mail tool, sync warns, still reads Slack and does not claim email', () => {
     fs.rmSync(path.join(home, 'code'), { recursive: true, force: true });
     const code = `
 import sys; sys.path.insert(0, ${JSON.stringify(HERE)})
 import comms
 from datetime import date
 from types import SimpleNamespace as N
+comms.mail_reader.shutil.which = lambda *a: None
 comms.slack_channels_for_client = lambda *a: [("C1", "general")]
 comms.fetch_slack_messages_for_week = lambda *a: []
 comms.group_slack_into_threads = lambda m: []
