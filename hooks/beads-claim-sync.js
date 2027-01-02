@@ -35,13 +35,14 @@ function idsFromOutput(raw) {
   return [...new Set(ids.length ? ids : json.slice(0, 1))].filter((id) => ID_RE.test(id));
 }
 
-// Returns { lost: [ids], mine: [ids], published }. `published` is false whenever the outcome
-// could not be confirmed, including when the time budget ran out.
+// Returns { lost: [ids], mine: [ids], confirmed, remote }. `confirmed` is false whenever
+// the outcome could not be checked, including when the time budget ran out.
 function settle(asked, cwd, tokens, note, actor, budget, failed) {
   const before = note.before || {};
   const lost = [];
   let ids = asked;
-  const result = (published) => ({ lost, published, mine: ids.filter((id) => !lost.includes(id)) });
+  const remote = C.remoteState(cwd, budget, (note.remotes || {})[cwd]);
+  const result = (confirmed) => ({ lost, confirmed, remote, mine: ids.filter((id) => !lost.includes(id)) });
   let now = C.show(asked, cwd, budget);
   if (!now) return result(false);
   if (failed) {
@@ -55,7 +56,7 @@ function settle(asked, cwd, tokens, note, actor, budget, failed) {
   // --sandbox: no background push; the push below is the one that counts.
   const marked = mine.map((id) => C.bd(`--actor ${actor} --sandbox update ${id} --set-metadata ${C.TOKEN_KEY}=${tokens.own}`, cwd, budget));
   if (marked.some((r) => r.code !== 0)) return result(false);
-  if (!C.hasRemote(cwd, budget)) return result(true);
+  if (remote !== 'yes') return result(remote === 'none');
   if (C.bd('dolt push', cwd, budget).code === 0) return result(true);
 
   // Refused: someone published since the gate's pull. When that pull worked, an
@@ -83,7 +84,7 @@ async function main() {
     const note = C.takeNote(tokens, p.raw.duration_ms);
     const budget = makeBudget(C.BUDGET_MS);
     const lost = [];
-    let published = true;
+    let unconfirmed = null;
     for (const c of claims) {
       const ids = (c.kind === 'ready' ? idsFromOutput(p.raw) : c.ids)
         .filter((id) => ID_RE.test(id) && (!failed || c.kind === 'ready' || id in (note.before || {})));
@@ -92,14 +93,14 @@ async function main() {
       lost.push(...r.lost);
       // Which parts of a failed command ran is unknown, so a push in it is not counted.
       recordClaims(tokens, r.mine, c.dir || p.cwd, p.raw.transcript_path, failed ? '' : p.toolInput.command);
-      published = published && r.published;
+      if (!r.confirmed && unconfirmed !== 'yes') unconfirmed = r.remote;
     }
     if (lost.length) {
       log.warn(HOOK, `claim lost: ${lost.join(', ')}`);
       payload.emitContext(C.lostMessage([...new Set(lost)]), p.event || 'PostToolUse');
-    } else if (!published) {
-      log.warn(HOOK, 'claim not published');
-      payload.emitContext(`braynee: could not confirm this claim on the Dolt remote, so another thread may hold it too. Before starting work, run \`bd sync\`, then \`bd show <id> --json\`. It is yours only if the sync succeeds and metadata.${C.TOKEN_KEY} is ${tokens.own}; otherwise pick another issue.`, p.event || 'PostToolUse');
+    } else if (unconfirmed) {
+      log.warn(HOOK, `claim not confirmed (remote: ${unconfirmed})`);
+      payload.emitContext(C.unconfirmedMessage(unconfirmed, tokens), p.event || 'PostToolUse');
     }
   } catch (e) {
     log.error(HOOK, `crash: ${e.message}`);
