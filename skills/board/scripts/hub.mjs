@@ -27,7 +27,8 @@ Config shape:
   { "title": "...", "lead": "...", "contentLead": "...", "contentLink": { "label": "...", "url": "..." },
     "codeDir": "C:/code", "hubUrl": "https://claude.ai/artifact/...", "out": "...",
     "groups": [ { "id": "x", "name": "X", "blurb": "...",
-                  "boards": [ { "name": "Repo", "slug": "optional-stable-slug", "mark": "RP", "dir": "repo-folder", "acc": "#rrggbb", "what": "..." },
+                  "boards": [ { "name": "Repo", "slug": "optional-stable-slug", "mark": "RP", "dir": "repo-folder", "acc": "#rrggbb", "what": "...",
+                                "logo": "optional: logos/repo.svg, the brand's official file, relative to this file", "logoDark": "optional: official dark-theme logo" },
                               { "name": "Elsewhere", "mark": "EL", "external": "https://...", "acc": "#rrggbb", "what": "...", "externalNote": "..." } ] } ] }`);
   process.exit(0);
 }
@@ -55,6 +56,17 @@ const parse = (t, f) => { try { return unwrap(JSON.parse(t)); } catch { return f
 const week = (iso) => { const d = new Date(iso); d.setUTCHours(0, 0, 0, 0); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
 const dirOf = (b) => (isAbsolute(b.dir) ? b.dir : resolve(CODE, b.dir));
 const boardPath = (b) => resolve(OUT, 'boards', b.slug + '.html');
+// A logo is a file path, relative to the project list's folder. Use the brand's official file, kept beside
+// the project list. The page cannot load remote images, so it is inlined as a data: URI.
+// A missing file is reported and the board keeps its mark.
+const MIME = { svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+const logoUri = (b, key) => {
+  if (!b[key]) return null;
+  const f = isAbsolute(b[key]) ? b[key] : resolve(dirname(resolve(CONFIG)), b[key]);
+  const type = MIME[f.split('.').pop().toLowerCase()];
+  if (!type || !existsSync(f)) { console.error(`hub: ${b.name}: ${key} ${type ? 'not found' : 'is not an image'}: ${f}`); return null; }
+  return `data:${type};base64,${readFileSync(f).toString('base64')}`;
+};
 
 async function makeBoard(b) {
   const dir = dirOf(b), out = boardPath(b);
@@ -126,7 +138,11 @@ const prevBy = new Map((prev?.boards || []).map(b => [b.slug, b]));
 await pool(local, stats);
 if (!SKIP_BOARDS) await pool(local, makeBoard);
 // Boards not rebuilt this run keep their last numbers.
-for (const b of boards) if (b.dir && !local.includes(b)) Object.assign(b, { ...prevBy.get(b.slug), ...b });
+// Logos always come from the config, never from the last build.
+for (const b of boards) if (b.dir && !local.includes(b)) {
+  const { logo, logoDark, ...kept } = prevBy.get(b.slug) || {};
+  Object.assign(b, { ...kept, ...b });
+}
 for (const b of local) if (SKIP_BOARDS && prevBy.get(b.slug)?.noActivity) b.noActivity = true;
 
 const generatedAt = new Date().toISOString();
@@ -138,6 +154,7 @@ const data = {
   groups: cfg.groups.map(g => ({ id: g.id, name: g.name, blurb: g.blurb })),
   boards: boards.map(b => ({
     slug: b.slug, name: b.name, group: b.group, what: b.what, accent: b.acc, mark: b.mark,
+    ...Object.fromEntries(['logo', 'logoDark'].map(k => [k, logoUri(b, k)]).filter(([, v]) => v)),
     repo: b.repo || null, dir: b.dir || null, external: b.external || null,
     boardFile: b.dir ? `boards/${b.slug}.html` : null, lanes: b.gen?.lanes || (b.dir ? lanesFromFile(b) : null),
     noActivity: !!b.noActivity, generated: generated(b), ...(b.stats ? { stats: b.stats } : {}),

@@ -83,6 +83,12 @@ td .nm a { color: var(--ink); text-decoration: none; }
 td .nm a:hover { text-decoration: underline; }
 .sw { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; font: 600 9.5px/1 var(--mono); color: #1b1b19; flex: none; }
 .sw.dark { color: #fff; }
+.sw.logo { overflow: hidden; }
+.sw.logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.sw.logo .dk { display: none; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .sw.logo .lt { display: none; } :root:not([data-theme="light"]) .sw.logo .dk { display: block; } }
+:root[data-theme="dark"] .sw.logo .lt { display: none; }
+:root[data-theme="dark"] .sw.logo .dk { display: block; }
 .lanebar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--sunk); min-width: 140px; gap: 1px; }
 .lanebar span { height: 100%; min-width: 2px; }
 td.what { color: var(--ink-2); min-width: 220px; }
@@ -168,7 +174,11 @@ const DATA = /*__DATA__*/null;
   }
   const dot = (v) => el("i", { class: "dot", style: "background:var(" + v + ")" });
   const isDark = (hex) => { const n = parseInt(hex.slice(1), 16); const r = n >> 16, g = (n >> 8) & 255, b = n & 255; return (r * 299 + g * 587 + b * 114) / 1000 < 150; };
-  const swatch = (b) => el("span", { class: "sw" + (isDark(b.accent) ? " dark" : ""), style: "background:" + b.accent, "aria-hidden": "true", text: b.mark });
+  const swatch = (b) => b.logo
+    ? el("span", { class: "sw logo", "aria-hidden": "true" },
+        el("img", { src: b.logo, alt: "", class: b.logoDark ? "lt" : "" }),
+        b.logoDark ? el("img", { src: b.logoDark, alt: "", class: "dk" }) : null)
+    : el("span", { class: "sw" + (isDark(b.accent) ? " dark" : ""), style: "background:" + b.accent, "aria-hidden": "true", text: b.mark });
 
   const groups = DATA.groups.map((g) => ({ ...g, boards: DATA.boards.filter((b) => b.group === g.id) }));
   const bySlug = new Map(DATA.boards.map((b) => [b.slug, b]));

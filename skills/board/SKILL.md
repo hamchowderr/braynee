@@ -36,6 +36,11 @@ lead, `codeDir` (where the repos live), `hubUrl` (the one Artifact), `out` (the
 build folder) and the groups with their boards (`name`, `mark`, `dir`, `acc`,
 `what`). `node "<skill dir>/scripts/hub.mjs" --help` prints the full shape.
 
+A board may set `logo` (and `logoDark`): a path, relative to the project list,
+to the brand's **official** logo file, kept beside the project list. Take it
+from the brand's own source (its WordPress.org plugin icon, its website's
+icon), never an icon drawn for a repo. Without a logo the board shows its mark.
+
 ## When to run it
 
 - Right after issues are seeded (`prd-seed`, `bd mol pour`, a manual batch).
