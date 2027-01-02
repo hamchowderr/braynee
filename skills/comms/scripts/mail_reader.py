@@ -21,6 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -179,6 +180,12 @@ def matches(m: Message, domains: list[str], since: date | None, before: date | N
     return any(_in_domain(a, d.lower().lstrip("@")) for a in people for d in domains)
 
 
+def _each(read: Callable[[Any], Message], ids: list[Any]) -> list[Message]:
+    """Read several messages at once, because every read starts the tool again."""
+    with ThreadPoolExecutor(4) as pool:
+        return list(pool.map(read, ids))
+
+
 def _message(provider: str, **f: Any) -> Message:
     return {
         "provider": provider,
@@ -241,7 +248,7 @@ def gmail_recent(tool: list[str], limit: int, everywhere: bool) -> list[Message]
     q = "-in:drafts -in:chats" if everywhere else "in:inbox"
     # An empty result has no `messages` field at all.
     found = _gmail(tool, "list", maxResults=limit, q=q).get("messages") or []
-    return [_gmail_get(tool, m["id"]) for m in found[:limit]]
+    return _each(lambda m: _gmail_get(tool, m["id"]), found[:limit])
 
 
 def gmail_search(tool: list[str], domains: list[str], since: date, before: date) -> list[Message]:
@@ -258,7 +265,7 @@ def gmail_search(tool: list[str], domains: list[str], since: date, before: date)
         ids += [m["id"] for m in page.get("messages") or []]
         _capped(ids)
         if not page.get("nextPageToken"):
-            return [_gmail_get(tool, i) for i in ids]
+            return _each(lambda i: _gmail_get(tool, i), ids)
         params["pageToken"] = page["nextPageToken"]
 
 
@@ -300,8 +307,13 @@ def _outlook_message(d: dict[str, Any]) -> Message:
 
 
 def outlook_recent(tool: list[str], limit: int, everywhere: bool) -> list[Message]:
-    folder = "/v1.0/me/messages" if everywhere else "/v1.0/me/mailFolders/inbox/messages"
-    page = _graph(tool, [f"{folder}?$top={limit}&$orderby=receivedDateTime%20desc&$select={GRAPH_HEADERS},body"])
+    # Drafts are left out by the filter, so they don't use up the limit. Graph
+    # wants the sorted field first in a filter, hence the date that matches all.
+    folder = (
+        "/v1.0/me/messages?$filter=receivedDateTime%20ge%201900-01-01T00:00:00Z%20and%20isDraft%20eq%20false&"
+        if everywhere else "/v1.0/me/mailFolders/inbox/messages?"
+    )
+    page = _graph(tool, [f"{folder}$top={limit}&$orderby=receivedDateTime%20desc&$select={GRAPH_HEADERS},body"])
     return [_outlook_message(d) for d in page[0].get("value") or [] if not d.get("isDraft")]
 
 
@@ -354,7 +366,7 @@ def himalaya_recent(tool: list[str], limit: int, everywhere: bool) -> list[Messa
     for box in _himalaya_mailboxes(tool) if everywhere else ["inbox"]:
         page = _himalaya_page(tool, "list", "-m", box, "-s", str(limit))
         found += [(utc_iso(e.get("date")), box, e["id"]) for e in page.get("envelopes") or []]
-    return [_himalaya_get(tool, box, i) for _, box, i in sorted(found, reverse=True)[:limit]]
+    return _each(lambda f: _himalaya_get(tool, f[1], f[2]), sorted(found, reverse=True)[:limit])
 
 
 def himalaya_search(tool: list[str], domains: list[str], since: date, before: date) -> list[Message]:
@@ -372,7 +384,7 @@ def himalaya_search(tool: list[str], domains: list[str], since: date, before: da
                 if not page.get("nextPage"):
                     break
                 more = ["--page-token", str(page["nextPage"])]
-        out += [_himalaya_get(tool, box, i) for i in ids]
+        out += _each(lambda i: _himalaya_get(tool, box, i), list(ids))
     return out
 
 
@@ -393,19 +405,20 @@ def _proton_get(tool: list[str], mailbox: str, uid: Any) -> Message:
 def protonmail_recent(tool: list[str], limit: int, everywhere: bool) -> list[Message]:
     box = "All Mail" if everywhere else "INBOX"
     found = _json(_run([*tool, "--json", "mail", "list", "-m", box, "-n", str(limit)]))
-    return [_proton_get(tool, box, m["uid"]) for m in found[:limit]]
+    return _each(lambda m: _proton_get(tool, box, m["uid"]), found[:limit])
 
 
 def protonmail_search(tool: list[str], domains: list[str], since: date, before: date) -> list[Message]:
-    # The tool's own query looks only inside message text, so senders are found
-    # with --from, and sent mail is read to see who it went to.
-    def search(box: str, *extra: str) -> list[Any]:
-        found = _json(_run([*tool, "--json", "mail", "search", "", "-m", box, *extra,
-                            "--since", since.isoformat(), "--before", before.isoformat()]))
-        return _capped([m["uid"] for m in found])
+    # Only dates are searched. The tool's own query looks inside message text
+    # alone, and its --from search of All Mail can take minutes. The list names
+    # each sender but no recipient, so sent mail is read to see who it went to.
+    def search(box: str) -> list[dict[str, Any]]:
+        return _capped(_json(_run([*tool, "--json", "mail", "search", "", "-m", box,
+                                   "--since", since.isoformat(), "--before", before.isoformat()])))
 
-    received = {uid: None for d in domains for uid in search("All Mail", "--from", d)}
-    return [_proton_get(tool, "All Mail", u) for u in received] + [_proton_get(tool, "Sent", u) for u in search("Sent")]
+    received = [m["uid"] for m in search("All Mail") if matches({**m, "to": ""}, domains, None, None)]
+    sent = [m["uid"] for m in search("Sent")]
+    return _each(lambda u: _proton_get(tool, "All Mail", u), received) + _each(lambda u: _proton_get(tool, "Sent", u), sent)
 
 
 # ---------------------------------------------------------------------------
@@ -427,20 +440,28 @@ def _read(only: str | None, how: int, *args: Any) -> tuple[list[Message], list[s
     messages: list[Message] = []
     read: list[str] = []
     problems: dict[str, str] = {}
-    for name in [only] if only else NAMES:
+
+    def one(name: str) -> tuple[list[Message] | None, str]:
         provider = PROVIDERS[name]
         tool = provider[0]()
         if not tool and name == "outlook":
             provider = HIMALAYA
             tool = provider[0]()
         if not tool:
-            problems[name] = f"not set up. {SETUP[name]}"
-            continue
+            return None, f"not set up. {SETUP[name]}"
         try:
-            messages += provider[how](tool, *args)
-            read.append(name)
+            return provider[how](tool, *args), ""
         except MailError as e:
-            problems[name] = f"could not be read ({e}). {SETUP[name]}"
+            return None, f"could not be read ({e}). {SETUP[name]}"
+
+    names = [only] if only else list(NAMES)
+    with ThreadPoolExecutor(len(names)) as pool:
+        for name, (found, problem) in zip(names, pool.map(one, names)):
+            if found is None:
+                problems[name] = problem
+            else:
+                messages += found
+                read.append(name)
     # The same message can sit in two folders, or in two accounts that forward.
     unique: dict[Any, Message] = {}
     for m in messages:

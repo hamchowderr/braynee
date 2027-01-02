@@ -111,7 +111,8 @@ class Outlook(Fake):
     def test_all_folders_reads_the_whole_mailbox(self):
         self.answers = lambda c: [{"value": []}]
         mr.outlook_recent(["pwsh"], 5, True)
-        self.assertIn("'/v1.0/me/messages?$top=5", self.calls[0][-1])
+        self.assertIn("'/v1.0/me/messages?$filter=", self.calls[0][-1])
+        self.assertIn("isDraft%20eq%20false&$top=5", self.calls[0][-1], "drafts must not use up the limit")
 
     def test_search_reads_bodies_only_for_the_domain(self):
         sent = outlook_message(3, "me@self.test", toRecipients=[{"emailAddress": {"address": "bob@mail.example.com"}}])
@@ -162,13 +163,16 @@ class ProtonMail(Fake):
                 uid = next(a for a in c if a.startswith("uid:"))[4:]
                 return {"message_id": f"<{uid}@x>", "date_iso": "2026-12-09T10:00:00.000Z", "from": mail[uid][0], "to": mail[uid][1], "cc": "",
                         "subject": "Hello", "text_body": "about example.com", "html_body": ""}
-            return [{"uid": 1}] if "--from" in c else [{"uid": 2}, {"uid": 3}]
+            box = {"All Mail": "123", "Sent": "23"}[c[c.index("-m") + 1]]
+            return [{"uid": int(u), "from": mail[u][0], "date_iso": "2026-12-09T10:00:00.000Z"} for u in box]
         self.answers = answers
         self.use(protonmail=["protonmail-cli"])
         messages, _, _ = mr.search(*WEEK)
         self.assertEqual(sorted(m["id"] for m in messages), ["1", "2"])
         searches = [c for c in self.calls if "search" in c]
         self.assertTrue(all(c[c.index("search") + 1] == "" for c in searches), "the query looks only inside message text")
+        self.assertFalse([c for c in searches if "--from" in c], "--from takes minutes on a large mailbox")
+        self.assertEqual(len([c for c in self.calls if "uid:1" in c]), 1)
 
 
 class Combining(Fake):
