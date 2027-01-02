@@ -271,6 +271,24 @@ test('the daily backup, the PRD lookup and the dashboard find a repo outside ~/c
   assert.match(m.script('beads-dashboard.js', '--output', m.at('board.html')).stdout, /Found 1 beads projects/);
 });
 
+test('a list file that is open elsewhere is tried again, and nothing is left behind', () => {
+  const m = machine();
+  const run = (refusals, more) => {
+    const code = `const fs = require('fs'); const real = fs.renameSync; let calls = 0;
+      fs.renameSync = (a, b) => { calls++; if (calls <= ${refusals}) throw Object.assign(new Error('refused'), { code: 'EPERM' }); return real(a, b); };
+      const { rememberRepo, repoEntry } = require(${JSON.stringify(path.join(__dirname, 'code-repos.js'))});
+      let error = ''; try { rememberRepo('app', ${JSON.stringify(more)}); } catch (e) { error = e.code; }
+      console.log(JSON.stringify({ calls, error, backup: (repoEntry('app') || {}).backup }));`;
+    const r = spawnSync(process.execPath, ['-e', code], { cwd: m.home, encoding: 'utf8', windowsHide: true, env: { ...process.env, HOME: m.home, USERPROFILE: m.home } });
+    return JSON.parse(r.stdout || JSON.stringify({ stderr: r.stderr }));
+  };
+  const files = () => fs.readdirSync(m.at('.claude', 'braynee-repos'));
+  assert.deepStrictEqual(run(2, { backup: 'one' }), { calls: 3, error: '', backup: 'one' });
+  assert.deepStrictEqual(run(0, { backup: 'one' }), { calls: 0, error: '', backup: 'one' }, 'no change, no write');
+  assert.deepStrictEqual(run(99, { backup: 'two' }), { calls: 10, error: 'EPERM', backup: 'one' });
+  assert.strictEqual(files().length, 1, files().join());
+});
+
 // ── runner ───────────────────────────────────────────────────────────────────
 let passed = 0, failed = 0;
 for (const { name, fn } of tests) {

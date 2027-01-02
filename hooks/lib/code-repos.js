@@ -115,13 +115,30 @@ function readEntry(file) {
 
 const repoEntry = (repo) => readEntry(entryFile(repo));
 
+// Windows refuses to replace a file another session has open at that moment.
+function replaceFile(tmp, file) {
+  for (let tries = 1; ; tries++) {
+    try { fs.renameSync(tmp, file); return; } catch (e) {
+      if (!['EPERM', 'EACCES', 'EBUSY'].includes(e.code) || tries === 10) {
+        fs.rmSync(tmp, { force: true });
+        throw e;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 * tries);
+    }
+  }
+}
+
 function rememberRepo(repo, more = {}) {
-  const entry = { ...repoEntry(repo), path: path.resolve(repo), ...more };
+  const known = repoEntry(repo);
+  const entry = { ...known, path: path.resolve(repo), ...more };
+  // Every session start comes through here; writing only a change keeps several
+  // of them from replacing one file at once.
+  if (known && JSON.stringify(known) === JSON.stringify(entry)) return entry;
   const file = entryFile(repo);
   const tmp = `${file}.${process.pid}.tmp`;
   fs.mkdirSync(reposDir(), { recursive: true });
   fs.writeFileSync(tmp, `${JSON.stringify(entry, null, 2)}\n`);
-  fs.renameSync(tmp, file);
+  replaceFile(tmp, file);
   return entry;
 }
 
