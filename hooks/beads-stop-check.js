@@ -35,7 +35,7 @@ async function main() {
       const state = L.landingState(lines, id, claim.state);
       if (state === 'none') { claim.from = next; continue; }
       if (state === 'shipped') {
-        const issues = C.show([id], claim.dir, budget);
+        const issues = await C.show([id], claim.dir, budget);
         if (!issues) continue; // bd could not say: look again when the next turn ends
         held.push(...issues.filter((i) => i.status === 'in_progress' && tokens.accepted.includes(C.tokenOf(i))));
       }

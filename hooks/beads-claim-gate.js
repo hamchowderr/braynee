@@ -39,9 +39,14 @@
 // Dolt remote and an issue another thread is working on is refused
 // (lib/claim-sync.js). The plan checks go first so a slow remote never costs them.
 //
+// Time: sessions working in one database wait in line for every bd call, so one
+// `bd list` answers every question but lint's, the two run together, and the
+// issues are read a second time only after a pull.
+//
 // Fails OPEN: if bd is missing, errors, times out, prints something that is not
-// JSON, or does not know the id, the claim goes through. This gate exists to stop
-// a plan-less claim, never to stand between the user and a broken bd.
+// JSON, or does not know the id, the claim goes through. When bd did not answer
+// in time, a note names what was not checked. This gate exists to stop a plan-less claim, never to stand
+// between the user and a broken bd.
 //
 // Escape hatch: BRAYNEE_CLAIM_GATE=off.
 //
@@ -56,7 +61,6 @@ const log = require(path.join(__dirname, 'lib', 'hook-logger.js'));
 const payload = require(path.join(__dirname, 'lib', 'hook-payload.js'));
 const { splitSegments, tokenize, baseCmd, stripHeredocBodies } = require(path.join(__dirname, 'lib', 'shell-parse.js'));
 const { toNativePath } = require(path.join(__dirname, 'lib', 'git-command.js'));
-const { runBdSafe } = require(path.join(__dirname, 'lib', 'bd-safe.js'));
 const { makeBudget } = require(path.join(__dirname, 'lib', 'time-budget.js'));
 const { openHumanGatesFor, gatedStep } = require(path.join(__dirname, '..', 'scripts', 'lib', 'human-gates.js'));
 const claimSync = require(path.join(__dirname, 'lib', 'claim-sync.js'));
@@ -385,22 +389,40 @@ function releasedFirst(command, id) {
 // command cannot outlive the hook's hooks.json timeout (cp-szoa).
 const BUDGET_MS = 7_000;
 
-function bdJson(cmd, cwd, budget) {
-  const timeout = budget.allow(6_000);
-  if (timeout === null) return null;
-  const r = runBdSafe(cmd, { cwd, timeout });
-  if (!r.ok) return null;
+// Parsed output; null when bd answered with an error, undefined when it did not
+// answer in time. Only the second is worth a word: bd reports its own errors.
+async function bdJson(args, cwd, budget) {
+  const r = await claimSync.read(args, cwd, budget);
+  if (r.code === null) return undefined;
+  if (r.code !== 0) return null;
   try { return bdJsonLib.parse(r.out || 'null'); } catch { return null; }
 }
 
 const q = (s) => JSON.stringify(String(s));
 
 function lintIds(ids, cwd, budget) {
-  return bdJson(`bd lint ${ids.join(' ')} --status all --json`, cwd, budget);
+  return bdJson(`lint ${ids.join(' ')} --status all --json`, cwd, budget);
 }
 
-function predictReadyId(readyArgs, cwd, budget) {
-  const list = bdJson(`bd ready ${readyArgs.map(q).join(' ')} --json --limit 1`.replace(/\s+/g, ' '), cwd, budget);
+// The claimed issues: from the full list when it came back, else from bd show. Null
+// when bd could not say; after a timeout a third try would only hold up the claim.
+async function issuesFor(ids, all, cwd, budget) {
+  if (all === undefined) return null;
+  if (!Array.isArray(all)) return claimSync.show(ids, cwd, budget);
+  const found = all.filter((i) => i && ids.includes(i.id));
+  return found.length === ids.length ? found : ((await claimSync.show(ids, cwd, budget)) || found);
+}
+
+// Pure: what a claim went through without, when bd did not answer.
+function uncheckedNote(ids, { issues, gates, plan }) {
+  const missed = [!plan && 'a plan', !issues && 'execution metadata or another session holding it',
+    !gates && "the owner's approval"].filter(Boolean);
+  return missed.length ? `braynee: bd did not answer in time, so ${ids.join(', ')} was not checked for ${missed.join(', ')}. ` +
+    `Before starting work, run \`bd lint ${ids.join(' ')} --status all\`, \`bd show ${ids.join(' ')}\` and \`bd gate list\`.` : '';
+}
+
+async function predictReadyId(readyArgs, cwd, budget) {
+  const list = await bdJson(`ready ${readyArgs.map(q).join(' ')} --json --limit 1`.replace(/\s+/g, ' '), cwd, budget);
   return Array.isArray(list) && list[0] && list[0].id ? list[0].id : null;
 }
 
@@ -425,33 +447,34 @@ async function main() {
     const waiting = [];
     const targets = [];
     const notes = [];
+    const lists = new Map();
     for (const c of claims) {
       const cwd = c.dir || p.cwd;
       let ids = c.ids;
       if (c.kind === 'ready') {
-        const id = predictReadyId(c.readyArgs, cwd, budget);
+        const id = await predictReadyId(c.readyArgs, cwd, budget);
         if (!id) continue;                       // nothing ready, or bd failed: allow
         ids = [id];
       }
       if (!ids.every((id) => ID_RE.test(id))) continue;
-      targets.push({ ids, cwd });
-      const all = bdJson('bd list --all --include-gates -n 0 --json', cwd, budget);
+      if (!lists.has(cwd)) lists.set(cwd, bdJson('list --all --include-gates -n 0 --json', cwd, budget));
+      const [all, lint] = await Promise.all([lists.get(cwd), lintIds(ids, cwd, budget)]);
       if (Array.isArray(all)) {
         for (const id of ids) {
           for (const g of openHumanGatesFor(id, all)) waiting.push({ id, step: (gatedStep(g.id, all) || {}).title || g.id });
         }
       }
-      const lint = lintIds(ids, cwd, budget);
+      const read = await issuesFor(ids, all, cwd, total);
+      const issues = read || [];
+      targets.push({ ids, cwd, issues });
+      findings.push(...seededStubFindings(issues, c.supplies || {}));
+      findings.push(...metadataFindings(issues, c.supplies || {}));
+      const note = oldMetadataNote(issues, c.supplies || {});
+      if (note) notes.push(note);
       if (lint) findings.push(...blockingFindings(lint, c.supplies || {}));
-      const shown = bdJson(`bd show ${ids.join(' ')} --json`, cwd, budget);
-      if (shown) {
-        const list = Array.isArray(shown) ? shown : [shown];
-        findings.push(...seededStubFindings(list, c.supplies || {}));
-        findings.push(...metadataFindings(list, c.supplies || {}));
-        const note = oldMetadataNote(list, c.supplies || {});
-        if (note) notes.push(note);
-      }
-      // Either call failing (bd errored / timed out) simply contributes nothing: fail open.
+      // Fail open: a call that failed blocks nothing, and the note says what was missed.
+      const missed = uncheckedNote(ids, { issues: read || all !== undefined, gates: all !== undefined, plan: lint !== undefined });
+      if (missed) { log.warn(HOOK, `not fully checked: ${ids.join(', ')}`); notes.push(missed); }
     }
 
     if (waiting.length) {
@@ -470,12 +493,16 @@ async function main() {
     const say = () => { if (notes.length) payload.emitContext(notes.join('\n'), 'PreToolUse'); };
     const tokens = claimSync.tokensFor(p.raw);
     if (!tokens) { say(); return; }
+    const remotes = {};
     const pulled = new Map();
     const held = [];
     const before = {};
     for (const t of targets) {
-      if (!pulled.has(t.cwd)) pulled.set(t.cwd, claimSync.pull(t.cwd, total));
-      const issues = claimSync.show(t.ids, t.cwd, total) || [];
+      if (!remotes[t.cwd]) {
+        remotes[t.cwd] = claimSync.remoteState(t.cwd, total);
+        if (remotes[t.cwd] === 'yes') pulled.set(t.cwd, claimSync.pull(t.cwd, total));
+      }
+      const issues = (pulled.has(t.cwd) && await claimSync.show(t.ids, t.cwd, total)) || t.issues;
       for (const i of issues) if (i && i.id) before[i.id] = claimSync.tokenOf(i);
       held.push(...claimSync.heldByOthers(issues, tokens).filter((i) => !releasedFirst(command, i.id)));
     }
@@ -485,8 +512,8 @@ async function main() {
       return;
     }
     const results = [...pulled.values()];
-    claimSync.saveNote(tokens, { before, synced: results.length > 0 && results.every((r) => r === 'ok') });
-    if (results.includes('failed')) {
+    claimSync.saveNote(tokens, { before, remotes, synced: results.length > 0 && results.every(Boolean) });
+    if (results.includes(false)) {
       log.warn(HOOK, 'could not pull before the claim');
       notes.push('braynee: could not get the latest issues from the Dolt remote before this claim, so another thread may already hold it. Run `bd sync` and read its message before starting work.');
     }
