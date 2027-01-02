@@ -113,7 +113,7 @@
           {
             "type": "command",
             "command": "node \"${PLUGIN_ROOT}/hooks/beads-commit-actor.js\"",
-            "timeout": 5
+            "timeout": 15
           }
         ]
       },

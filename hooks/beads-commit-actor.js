@@ -23,9 +23,15 @@
 // beads-actor-sign.js writes, and a subagent's explicit `--actor
 // claude/<type>` still wins.
 //
+// It also sets BD_EXPORT_INTERVAL=1ms. bd saves .beads/issues.jsonl at most once
+// a minute, so a claim made soon after another change stayed out of that file until
+// the next change, and sessions that start while bd is slow read the file
+// (beads-work-surface.js, cp-aek8.18). With 1ms every change is saved with the
+// command that made it. Not 0s: bd 1.5.1 takes that as not set.
+//
 // Never overrides an actor the user already set (BD_ACTOR or BEADS_ACTOR in the
 // environment), and never writes the line twice (SessionStart also fires on
-// resume, clear and compact). Claude Code only: other hosts have no env file.
+// resume, clear and compact). The same goes for the interval. Claude Code only: other hosts have no env file.
 // No output: there is nothing the model needs to read.
 
 'use strict';
@@ -38,6 +44,7 @@ const payload = require(path.join(__dirname, 'lib', 'hook-payload.js'));
 const HOOK = 'beads-commit-actor';
 const ACTOR = 'claude';
 const LINE = `export BD_ACTOR=${ACTOR}`;
+const SAVE_LINE = 'export BD_EXPORT_INTERVAL=1ms';
 
 /** What to do for this environment: 'skip:<reason>' or 'write'. Pure, for tests. */
 function decide(env, existing) {
@@ -47,17 +54,25 @@ function decide(env, existing) {
   return 'write';
 }
 
+/** The lines to add to the env file. Pure, for tests. */
+function linesFor(env, existing) {
+  const lines = [];
+  if (decide(env, existing) === 'write') lines.push(LINE);
+  if (env.CLAUDE_ENV_FILE && !env.BD_EXPORT_INTERVAL && !/^\s*export\s+BD_EXPORT_INTERVAL=/m.test(existing || '')) lines.push(SAVE_LINE);
+  return lines;
+}
+
 async function main() {
   const p = await payload.read();
   if (p.host !== 'claude-code') return;
   const file = process.env.CLAUDE_ENV_FILE;
   let existing = '';
   try { existing = file ? fs.readFileSync(file, 'utf8') : ''; } catch { existing = ''; }
-  const verdict = decide(process.env, existing);
-  if (verdict !== 'write') { log.info(HOOK, verdict); return; }
+  const lines = linesFor(process.env, existing);
+  if (!lines.length) { log.info(HOOK, decide(process.env, existing)); return; }
   const sep = existing && !existing.endsWith('\n') ? '\n' : '';
-  fs.appendFileSync(file, `${sep}${LINE}\n`);
-  log.info(HOOK, `wrote ${LINE}`);
+  fs.appendFileSync(file, `${sep}${lines.join('\n')}\n`);
+  log.info(HOOK, `wrote ${lines.join(', ')}`);
 }
 
 if (require.main === module) {
@@ -65,4 +80,4 @@ if (require.main === module) {
     .finally(() => process.exit(0));
 }
 
-module.exports = { decide, LINE };
+module.exports = { decide, linesFor, LINE, SAVE_LINE };
