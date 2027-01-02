@@ -13,8 +13,8 @@ Generate a comprehensive HTML insights report covering every Claude Code convers
 |:--|:-----|:-----|
 | **Scope** | Recent sessions only | Every session ever recorded |
 | **Data sources** | stats-cache + recent facets | 5 sources: history.jsonl, stats-cache, facets, session indexes, .jsonl transcripts |
-| **Git commits** | Not tracked | Detected from Bash tool calls in .jsonl files |
-| **Hours spent** | Not tracked | Calculated from session timestamps |
+| **Git commits** | Not tracked | Detected from Bash and PowerShell tool calls in .jsonl files |
+| **Hours spent** | Not tracked | Active time from transcript timestamps (idle gaps over 30 min excluded) |
 | **Multi-clauding** | Not analyzed | Detects concurrent session overlaps |
 | **Notable sessions** | Not included | Top 5 most intense sessions highlighted |
 | **Evolution** | Not tracked | Month-over-month usage trends |
@@ -31,17 +31,17 @@ Run the collect script first to check coverage:
 node "${CLAUDE_PLUGIN_ROOT}/skills/insightful/collect-insights.js"
 ```
 
-If it prints a `⚠️ FACET COVERAGE LOW` warning, backfill your historical sessions before generating the report. Backfill uses `claude -p` (your Claude Code subscription) — no API billing.
+If it prints a `⚠️ FACET COVERAGE LOW` warning, backfill your historical sessions before generating the report. Backfill runs `claude -p` on **Haiku** through your Claude Code subscription, with no API billing. Each call has no tools, MCP servers, skills, hooks or thinking, and saves no session file. Facets use the same schema the built-in `/insights` writes. Automated `claude -p` runs (`entrypoint: sdk-cli`) and sessions that contain only slash commands are skipped. They are recorded in `usage-data/facets-backfill-skipped.json`, so reruns don't check them again.
 
 ```bash
-# Dry run — shows what would be processed, no LLM calls
-node "${CLAUDE_PLUGIN_ROOT}/skills/insightful/backfill-facets.mjs" --dry-run
+# Dry run: shows what would be processed, no model calls
+node "${CLAUDE_PLUGIN_ROOT}/skills/insightful/backfill-facets.mjs" --dry-run --chunk=5000
 
-# Run first 50 sessions
-node "${CLAUDE_PLUGIN_ROOT}/skills/insightful/backfill-facets.mjs" --chunk=50
+# Test batch
+node "${CLAUDE_PLUGIN_ROOT}/skills/insightful/backfill-facets.mjs" --chunk=20
 
-# Run all remaining
-node "${CLAUDE_PLUGIN_ROOT}/skills/insightful/backfill-facets.mjs" --chunk=500
+# Run everything remaining, 4 at a time (--model=<alias> overrides Haiku)
+node "${CLAUDE_PLUGIN_ROOT}/skills/insightful/backfill-facets.mjs" --chunk=5000 --concurrency=4
 ```
 
 Re-run `collect-insights.js` after backfilling to confirm coverage improved.
@@ -109,7 +109,7 @@ Use a `general-purpose` Task agent with this prompt:
 While agents process, extract the top-level stats:
 
 ```bash
-node -e "const d=require(process.env.USERPROFILE+'/.claude/usage-data/insightful-data.json'); console.log(JSON.stringify({sessions:d.total_sessions_found, stats_sessions:d.total_sessions_from_stats, stats_messages:d.total_messages_from_stats, projects:d.total_projects, git_commits:d.total_git_commits, hours:d.total_hours, facets:d.sessions_with_facets, accounting:d.message_accounting, sources:d.data_sources, facets_summary:d.facets_summary, tools:d.global_tool_totals}, null, 2));"
+node -e "const d=require(process.env.USERPROFILE+'/.claude/usage-data/insightful-data.json'); console.log(JSON.stringify({sessions:d.total_sessions_found, stats_sessions:d.total_sessions_from_stats, stats_messages:d.total_messages_from_stats, projects:d.total_projects, git_commits:d.total_git_commits, hours:d.total_hours, estimated_history_hours:d.estimated_history_hours, facets:d.sessions_with_facets, accounting:d.message_accounting, sources:d.data_sources, facets_summary:d.facets_summary, tools:d.global_tool_totals}, null, 2));"
 ```
 
 Also extract: `stats_cache.modelUsage`, `stats_cache.hourCounts`, `stats_cache.dailyActivity`, `all_facets` friction details.
@@ -150,7 +150,7 @@ This means:
 - **Multi-clauding detection** stats if concurrent sessions were found
 - **Notable sessions** — the 5 most intense/interesting sessions
 - **Evolution over time** — how usage changed month-to-month
-- **Git commits and hours** in the stats row
+- **Git commits and hours** in the stats row. `total_hours` is active time from transcripts; concurrent sessions each add their own hours. `estimated_history_hours` is wall-clock time for history-only sessions, which includes idle time. Show it separately, never added to the active total.
 - **Fun Ending** — a memorable moment from the sessions
 - **Data transparency** — clearly explain what data is tracked vs estimated vs unrecoverable
 

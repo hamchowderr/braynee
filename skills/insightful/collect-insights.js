@@ -10,6 +10,8 @@ const FACETS_DIR = path.join(CLAUDE_DIR, 'usage-data', 'facets');
 const STATS_CACHE_PATH = path.join(CLAUDE_DIR, 'stats-cache.json');
 const HISTORY_PATH = path.join(CLAUDE_DIR, 'history.jsonl');
 const OUTPUT_PATH = path.join(CLAUDE_DIR, 'usage-data', 'insightful-data.json');
+// A gap longer than this between transcript entries counts as idle, not active time
+const IDLE_GAP_MS = 30 * 60 * 1000;
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
@@ -116,6 +118,21 @@ async function parseHistory() {
 
 // ── Phase 2: Extract detailed metadata from .jsonl session files ────────
 
+/** The text of a typed user prompt, or null for tool results, meta entries and slash-command echoes. */
+function promptText(entry) {
+  if (entry.isMeta) return null;
+  const content = entry.message?.content;
+  const text = typeof content === 'string'
+    ? content
+    : Array.isArray(content)
+      ? content.filter(c => c?.type === 'text').map(c => c.text).join(' ')
+      : '';
+  const trimmed = text.trim();
+  if (!trimmed || /^<(command-|local-command-)/.test(trimmed)) return null;
+  return trimmed;
+}
+
+
 async function extractSessionMetadata(filePath, sessionId) {
   const meta = {
     session_id: sessionId,
@@ -136,6 +153,8 @@ async function extractSessionMetadata(filePath, sessionId) {
     slug: null,
   };
 
+  let lastTsMs = 0, activeMs = 0;
+
   return new Promise((resolve) => {
     const stream = fs.createReadStream(filePath, { encoding: 'utf8' });
     const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
@@ -150,14 +169,21 @@ async function extractSessionMetadata(filePath, sessionId) {
       if (ts) {
         if (!meta.first_timestamp || ts < meta.first_timestamp) meta.first_timestamp = ts;
         if (!meta.last_timestamp || ts > meta.last_timestamp) meta.last_timestamp = ts;
+        // Active time: sum gaps between consecutive entries, ignoring idle gaps
+        const ms = Date.parse(ts);
+        if (lastTsMs && ms > lastTsMs && ms - lastTsMs < IDLE_GAP_MS) activeMs += ms - lastTsMs;
+        if (ms) lastTsMs = ms;
       }
 
+      if (!meta.cwd && entry.cwd) meta.cwd = entry.cwd;
+      if (!meta.entrypoint && entry.entrypoint) meta.entrypoint = entry.entrypoint;
+
       if (entry.type === 'user') {
-        meta.user_message_count++;
-        if (!meta.first_prompt && entry.message && entry.message.content) {
-          const content = typeof entry.message.content === 'string'
-            ? entry.message.content : JSON.stringify(entry.message.content);
-          meta.first_prompt = content.substring(0, 300);
+        // Tool results and meta entries arrive as `user` — only typed prompts count
+        const text = promptText(entry);
+        if (text) {
+          meta.user_message_count++;
+          if (!meta.first_prompt) meta.first_prompt = text.substring(0, 300);
         }
         if (!meta.version && entry.version) meta.version = entry.version;
         if (!meta.git_branch && entry.gitBranch) meta.git_branch = entry.gitBranch;
@@ -178,10 +204,11 @@ async function extractSessionMetadata(filePath, sessionId) {
             for (const block of msg.content) {
               if (block.type === 'tool_use' && block.name) {
                 meta.tools_used[block.name] = (meta.tools_used[block.name] || 0) + 1;
-                // Detect git commits from Bash tool calls
-                if (block.name === 'Bash' || block.name === 'bash') {
+                // Detect git commits from shell tool calls
+                if (block.name === 'Bash' || block.name === 'bash' || block.name === 'PowerShell') {
                   const cmd = block.input?.command || block.input?.cmd || '';
-                  if (/git\s+commit\b/.test(cmd) && !/--amend/.test(cmd)) {
+                  // Only real invocations (start of a line or after ; && || |), not mentions in echo/grep text
+                  if (/(^|[\n;&|]\s*)git\s+(-C\s+("[^"]+"|\S+)\s+)?commit\b/.test(cmd) && !/--amend/.test(cmd)) {
                     meta.git_commits++;
                   }
                 }
@@ -199,6 +226,7 @@ async function extractSessionMetadata(filePath, sessionId) {
           (new Date(meta.last_timestamp) - new Date(meta.first_timestamp)) / 60000
         );
       }
+      meta.active_minutes = Math.round(activeMs / 60000);
       resolve(meta);
     });
 
@@ -291,20 +319,10 @@ async function main() {
     } catch { continue; }
   }
   const totalJsonlFound = Object.keys(jsonlFiles).length;
-  const JSONL_SCAN_LIMIT = 300;
-  if (totalJsonlFound > JSONL_SCAN_LIMIT) {
-    const sorted = Object.entries(jsonlFiles)
-      .map(([sid, fp]) => {
-        let mtime = 0;
-        try { mtime = fs.statSync(fp).mtimeMs; } catch {}
-        return { sid, fp, mtime };
-      })
-      .sort((a, b) => b.mtime - a.mtime)
-      .slice(0, JSONL_SCAN_LIMIT);
-    for (const sid of Object.keys(jsonlFiles)) delete jsonlFiles[sid];
-    for (const { sid, fp } of sorted) jsonlFiles[sid] = fp;
-  }
-  console.error(`[insightful] .jsonl files: ${totalJsonlFound} found, ${Object.keys(jsonlFiles).length} to scan (most recent)`);
+  console.error(`[insightful] .jsonl files: ${totalJsonlFound} to scan`);
+  // `claude -p` / SDK runs (session summarizers, backfills, hook helpers) aren't
+  // user sessions — detected during the scan and excluded from every count
+  const automated = new Set();
 
 
   // ── Merge all sources into unified session records ─────────────────
@@ -327,17 +345,6 @@ async function main() {
     const facet = facets[sid] || null;
     const hasJsonl = !!jsonlFiles[sid];
 
-    // Determine project path (prefer history, then index)
-    let projectPath = hist?.project_path || idx?.projectPath || null;
-    const projectName = friendlyName(projectPath);
-
-    if (!projects[projectName]) {
-      projects[projectName] = {
-        full_path: projectPath || '',
-        sessions: [],
-      };
-    }
-
     // Build the session record
     let session;
 
@@ -348,6 +355,7 @@ async function main() {
         console.error(`[insightful] Scanning .jsonl ${jsonlScanned}/${Object.keys(jsonlFiles).length}...`);
       }
       session = await extractSessionMetadata(jsonlFiles[sid], sid);
+      if (session.entrypoint === 'sdk-cli') { automated.add(sid); continue; }
 
       // Skip truly empty sessions
       if (session.user_message_count === 0 && session.assistant_message_count === 0) {
@@ -426,10 +434,17 @@ async function main() {
     session.has_facet = !!facet;
     session.facet = facet || null;
 
+    // Project path: history, then index, then the transcript's own cwd
+    const projectPath = hist?.project_path || idx?.projectPath || session.cwd || null;
+    const projectName = friendlyName(projectPath);
+    if (!projects[projectName]) projects[projectName] = { full_path: projectPath || '', sessions: [] };
     projects[projectName].sessions.push(session);
   }
 
-  console.error(`[insightful] Scanned ${jsonlScanned} .jsonl files`);
+  console.error(`[insightful] Scanned ${jsonlScanned} .jsonl files, ${automated.size} automated (claude -p) runs excluded`);
+  // Drop facets written for automated runs so they don't skew outcomes/friction
+  for (const sid of automated) delete facets[sid];
+  allFacetData.splice(0, allFacetData.length, ...Object.values(facets));
 
   // ── Compute project-level aggregates ───────────────────────────────
   for (const [name, proj] of Object.entries(projects)) {
@@ -448,14 +463,19 @@ async function main() {
     let totalPrompts = 0;
     let totalGitCommits = 0;
     let totalDurationMinutes = 0;
+    let estimatedMinutes = 0;
     for (const s of proj.sessions) {
       totalMessages += (s.user_message_count || 0) + (s.assistant_message_count || 0);
       totalOutputTokens += s.total_output_tokens || 0;
       totalPrompts += s.history_prompt_count || s.user_message_count || 0;
       totalGitCommits += s.git_commits || 0;
-      if (s.duration_minutes && s.duration_minutes > 0 && s.duration_minutes < 1440) {
-        // Only count sessions under 24h to avoid inflating with idle long-lived sessions
-        totalDurationMinutes += s.duration_minutes;
+      if (s.active_minutes != null) {
+        // Transcript-backed: active time only, idle gaps excluded
+        totalDurationMinutes += s.active_minutes;
+      } else if (s.duration_minutes && s.duration_minutes > 0 && s.duration_minutes < 1440) {
+        // History/index only: wall-clock first-to-last prompt (spans of 24h+ skipped).
+        // Includes idle time, so it is reported separately and never mixed into total_hours.
+        estimatedMinutes += s.duration_minutes;
       }
       for (const [tool, count] of Object.entries(s.tools_used || {})) {
         toolTotals[tool] = (toolTotals[tool] || 0) + count;
@@ -466,6 +486,7 @@ async function main() {
     proj.total_prompts = totalPrompts;
     proj.total_git_commits = totalGitCommits;
     proj.total_hours = Math.round(totalDurationMinutes / 60 * 10) / 10;
+    proj.estimated_history_hours = Math.round(estimatedMinutes / 60 * 10) / 10;
     proj.tool_totals = toolTotals;
   }
 
@@ -479,6 +500,7 @@ async function main() {
   let preStatsPrompts = 0;
   let globalGitCommits = 0;
   let globalDurationMinutes = 0;
+  let globalEstimatedMinutes = 0;
 
   const statsCacheFirstDate = statsCache?.firstSessionDate
     ? new Date(statsCache.firstSessionDate) : null;
@@ -487,6 +509,7 @@ async function main() {
     totalSessionsFound += proj.session_count;
     globalGitCommits += proj.total_git_commits || 0;
     globalDurationMinutes += Math.round((proj.total_hours || 0) * 60);
+    globalEstimatedMinutes += Math.round((proj.estimated_history_hours || 0) * 60);
     for (const [tool, count] of Object.entries(proj.tool_totals)) {
       globalToolTotals[tool] = (globalToolTotals[tool] || 0) + count;
     }
@@ -526,7 +549,8 @@ async function main() {
     total_messages_from_stats: statsCache?.totalMessages || 0,
     total_projects: Object.keys(projects).length,
     total_git_commits: globalGitCommits,
-    total_hours: Math.round(globalDurationMinutes / 60 * 10) / 10,
+    total_hours: Math.round(globalDurationMinutes / 60 * 10) / 10,           // active time from transcripts only
+    estimated_history_hours: Math.round(globalEstimatedMinutes / 60 * 10) / 10, // wall-clock spans of history-only sessions (includes idle)
     sessions_with_facets: allFacetData.length,
     sessions_without_facets: totalSessionsFound - allFacetData.length,
     // Accurate message accounting
@@ -555,16 +579,22 @@ async function main() {
   console.error(`[insightful] Output: ${OUTPUT_PATH}`);
 
   // ── Facet coverage warning ─────────────────────────────────────────────────
-  const facetCoverage = totalSessionsFound > 0 ? allFacetData.length / totalSessionsFound : 1;
-  if (facetCoverage < 0.8 && totalSessionsFound > 10) {
-    const missing = totalSessionsFound - allFacetData.length;
+  // Only sessions with a transcript and at least one typed prompt can be backfilled
+  let backfillable = 0, backfillableWithFacet = 0;
+  for (const proj of Object.values(projects)) for (const s of proj.sessions) {
+    if (s.source !== 'jsonl' || !s.user_message_count) continue;
+    backfillable++;
+    if (s.has_facet) backfillableWithFacet++;
+  }
+  const facetCoverage = backfillable > 0 ? backfillableWithFacet / backfillable : 1;
+  if (facetCoverage < 0.8 && backfillable > 10) {
     console.log('\n⚠️  FACET COVERAGE LOW');
-    console.log(`   ${allFacetData.length}/${totalSessionsFound} sessions have qualitative analysis (${Math.round(facetCoverage * 100)}%)`);
-    console.log(`   ${missing} sessions are missing facets — your report will have gaps in satisfaction,`);
+    console.log(`   ${backfillableWithFacet}/${backfillable} sessions with transcripts have qualitative analysis (${Math.round(facetCoverage * 100)}%)`);
+    console.log(`   ${backfillable - backfillableWithFacet} can be backfilled — until then the report has gaps in satisfaction,`);
     console.log(`   friction, and helpfulness data.`);
-    console.log(`\n   To backfill all missing sessions, run:`);
-    console.log(`   node "\${CLAUDE_PLUGIN_ROOT}/skills/insightful/backfill-facets.mjs" --chunk=50`);
-    console.log(`   (shows cost estimate first — ~$0.004 per session using claude-haiku)`);
+    console.log(`\n   Preview, then backfill (Haiku, via your Claude subscription):`);
+    console.log(`   node "\${CLAUDE_PLUGIN_ROOT}/skills/insightful/backfill-facets.mjs" --dry-run --chunk=5000`);
+    console.log(`   node "\${CLAUDE_PLUGIN_ROOT}/skills/insightful/backfill-facets.mjs" --chunk=5000 --concurrency=4`);
   }
 
   console.log(OUTPUT_PATH);
