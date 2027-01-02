@@ -43,19 +43,23 @@ async function settle(asked, cwd, tokens, note, actor, budget, failed) {
   let ids = asked;
   const remote = C.remoteState(cwd, budget, (note.remotes || {})[cwd]);
   const result = (confirmed) => ({ lost, confirmed, remote, mine: ids.filter((id) => !lost.includes(id)) });
-  let now = await C.show(asked, cwd, budget);
-  if (!now) return result(false);
-  if (failed) {
-    now = now.filter((i) => i.status === 'in_progress');
-    ids = now.map((i) => i.id);
-  }
-  lost.push(...now.filter((i) => C.lostTo(i, tokens, before[i.id])).map((i) => i.id));
-  const { mine } = result();
+  // Who holds it, and this session's token if nobody does, with no other session in between.
+  const settled = await C.inTurn(asked, tokens, budget, async () => {
+    let now = await C.show(asked, cwd, budget);
+    if (!now) return null;
+    if (failed) {
+      now = now.filter((i) => i.status === 'in_progress');
+      ids = now.map((i) => i.id);
+    }
+    lost.push(...now.filter((i) => C.lostTo(i, tokens, before[i.id])).map((i) => i.id));
+    const { mine } = result();
+    // --sandbox: no background push; the push below is the one that counts.
+    const marked = mine.map((id) => C.bd(`--actor ${actor} --sandbox update ${id} --set-metadata ${C.TOKEN_KEY}=${tokens.own}`, cwd, budget));
+    return marked.some((r) => r.code !== 0) ? null : mine;
+  });
+  if (!settled) return result(false);
+  const mine = settled;
   if (!mine.length) return result(true);
-
-  // --sandbox: no background push; the push below is the one that counts.
-  const marked = mine.map((id) => C.bd(`--actor ${actor} --sandbox update ${id} --set-metadata ${C.TOKEN_KEY}=${tokens.own}`, cwd, budget));
-  if (marked.some((r) => r.code !== 0)) return result(false);
   if (remote !== 'yes') return result(remote === 'none');
   if (C.bd('dolt push', cwd, budget).code === 0) return result(true);
 
