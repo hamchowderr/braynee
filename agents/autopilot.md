@@ -94,12 +94,15 @@ run (see `beads-conventions` → "Execution metadata"). You act on it in step 4.
 ### 4. Execute
 
 **Honor the execution metadata first** (from step 3, if the enricher set it):
-- `execution_mode=plan` → do **not** execute. Write the plan (files, approach, how you'd
+- Label `needs-plan` → do **not** execute. Write the plan (files, approach, how you'd
   verify) into the issue notes and mark it `blocked --append-notes "awaiting human approval
-  (mode=plan)"`. Human approval re-queues it as `autonomous`/`review`.
-- `execution_mode=review` → execute, but do **not** auto-close on green: leave it
-  `in_progress` (or add a `needs-review` label) with the evidence in notes for a human to close.
-- `execution_mode=autonomous` (or unset) → proceed and close as normal (step 6).
+  of the plan"`. Approval removes the label and reopens it.
+- Label `needs-review` → execute, but do **not** auto-close on green: leave it
+  `in_progress` with the evidence in notes for a human to close.
+- Neither label → proceed and close as normal (step 6).
+- `execution_mode` says where the work runs: `local` is this session, `delegated` is a
+  subagent, `staged` is a subagent first and then this session. You run one issue at a
+  time yourself, so treat `delegated` and `staged` as information and say so in your report.
 - `execution_agent_type` / `execution_suggested_model` / `execution_reasoning_effort` — you
   cannot change your own model/effort mid-run (you launched under `model: inherit`). If a
   hint names a **different** runner or a heavier model than you're on, don't silently
@@ -152,9 +155,9 @@ you stop with it held (a red gate you can't fix), release it before marking the
 issue `blocked`. A single autopilot on a repo still takes the slot: it is cheap
 and it is what makes a second one safe.
 
-When you commit, **sign it**: keep the `(<issue-id>)` in the subject (so `bd doctor`
-links commit → issue) and add the `Agent-Signature:` trailer with your runtime/model/
-reasoning (`unknown-*` if not reliably known) — see `beads-conventions` → "Agent commits".
+When you commit, keep the `(<issue-id>)` in the subject (so `bd doctor` links commit →
+issue). bd's git hook adds the `Executed-By:` trailer; never write it yourself — see
+`beads-conventions` → "Agent commits".
 
 ### 5. Track discoveries
 If you find new work (a bug, a missing piece, a related cleanup), **research

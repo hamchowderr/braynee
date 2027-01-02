@@ -19,7 +19,8 @@ required    = true
 [[steps]]
 id    = "check"
 title = "Check each issue against the code: {{project}}"
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+labels = ["needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "local" }
 description = """
 Run `bd dolt pull` first. Take a fresh copy of the main branch and the list of
 merged PRs. Split large lists between read-only agents.
@@ -38,7 +39,8 @@ or a live system, partly done, not done, no longer needed, or can't tell.
 id    = "update"
 title = "Close what is proven and note the rest: {{project}}"
 needs = ["check"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+labels = ["needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "local" }
 description = """
 Check the evidence for each "done" again: the PR is merged, the file and test
 exist, and main's tests pass. Close those with the PR and file as the reason.
@@ -60,7 +62,8 @@ Search before filing a new problem; it often belongs to an existing issue.
 id    = "leftovers"
 title = "List open PRs, branches and folders: {{project}}"
 needs = ["check"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "sonnet", execution_reasoning_effort = "medium", execution_mode = "review" }
+labels = ["needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "sonnet", execution_reasoning_effort = "medium", execution_mode = "local" }
 description = """
 List open PRs, branches and worktrees. For each branch or worktree say whether
 all its commits are on main and what is unsaved in it. Delete nothing until the
@@ -75,7 +78,8 @@ owner agrees to the named list, then check each one again just before it goes.
 id    = "links"
 title = "Link what has to come first: {{project}}"
 needs = ["update"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "medium", execution_mode = "review" }
+labels = ["needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "medium", execution_mode = "local" }
 description = """
 Where the check showed one issue cannot start before another, add it with
 `bd dep add <issue> <comes-first>`. Add only links the code or the issues make
@@ -90,7 +94,8 @@ clear. Then run `bd dep cycles`.
 id    = "summary"
 title = "Tell the owner where things stand: {{project}}"
 needs = ["links", "leftovers"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "medium", execution_mode = "review" }
+labels = ["needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "medium", execution_mode = "local" }
 description = """
 In plain words: how many closed, what needs the owner, real problems found,
 what to do next, and which leftovers can go. Then `bd mol burn` this run.

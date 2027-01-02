@@ -6,7 +6,8 @@ see what the **agent** does: tool calls, session boundaries. bd's git hooks
 what **git** does, for every committer. This page records which layer owns each
 concern, so a change in one doesn't silently duplicate or fight the other.
 
-Verified against bd 1.3.4 and beads source `cmd/bd/hooks.go` (2026-11-27).
+Verified against bd 1.3.4 and beads source `cmd/bd/hooks.go` (2026-11-27). The hook
+audit and the `Executed-By` row were checked on bd 1.5.1 (2027-01-02).
 
 ## What bd's git hooks actually do
 
@@ -31,14 +32,14 @@ close gating and no status mirroring. Those are braynee's alone.
 | Branch name format | braynee `branch-name-check.js` | Warning only. |
 | Commit message format | braynee `commit-format-check.js` (agent) + braynee commitlint on `commit-msg` (everyone) | bd's trailer lands first (prepare-commit-msg runs before commit-msg), so commitlint must accept trailers; it does. |
 | Agent identity on **bd changes** | braynee `beads-actor-sign.js` (`--actor claude` / `claude/<type>`) | bd records it; braynee only supplies the value. |
-| Agent identity on **commits** | **bd** `prepare-commit-msg` | braynee only sets `BD_ACTOR=claude` in Claude's shell (`beads-commit-actor.js`, via `$CLAUDE_ENV_FILE`). No braynee commit hook writes `Executed-By`. |
-| `Agent-Signature:` trailer (runtime/model/effort) | the agent, by convention (`beads-conventions`) | Different content from `Executed-By`; both can appear. |
+| Agent identity on **commits** | **bd** `prepare-commit-msg` | braynee only sets `BD_ACTOR=claude` in Claude's shell (`beads-commit-actor.js`, via `$CLAUDE_ENV_FILE`). No braynee commit hook writes `Executed-By`, and agents add no signature trailer of their own. |
 | Commit cadence | braynee `commit-cadence-nudge.js` | |
 | Verify before close | braynee `beads-close-gate.js` | |
+| Execution metadata values | **bd** docs (core-concepts/metadata) | `hooks/lib/execution-metadata.js` holds the list; `beads-claim-gate.js` refuses a value outside it. braynee's earlier values pass with the command that replaces them; `scripts/convert-execution-metadata.mjs` converts a repo. |
 | Plan before claim | braynee `beads-claim-gate.js` + bd `validation.on-create=error` (set by `check-beads-init.js`) | bd refuses an issue without sections at create; braynee refuses a claim on one that was never planned. Complementary, not duplicate. |
 | One thread per issue | braynee `beads-claim-gate.js` (syncs, then refuses an issue another thread holds) + `beads-claim-sync.js` (marks and publishes the claim) | bd's `--claim` is atomic per database and per actor; every Claude thread is the actor `claude`, and cloud threads each have their own database. |
 | Finish or hand off a claim | braynee `beads-stop-check.js` + `lib/landing.js` | After a push or a new PR, tells the thread once that it still holds its issue. `bd prime` lists the closing steps at session start only. |
-| Status mirror (session note, active-issue.json, TodoWrite) | braynee `beads-status-sync.js`, `beads-todo-reminder.js` | |
+| Status mirror (session note, active-issue.json, TodoWrite) | braynee `beads-status-sync.js`, `beads-todo-reminder.js` | The todo-list half goes with cp-5q6n. |
 | PR ↔ issue link | braynee `beads-pr-external-ref.js` + `pr-standards.yml` in CI | |
 | `issues.jsonl` freshness | **bd** (`export.auto: true` + `pre-commit` export) | braynee's `check-beads-init.js` only makes sure `export.auto` is on. |
 | Backups | braynee `beads-dr-sync.js` / `scripts/beads-dr.mjs` | bd's backup is manual; braynee schedules it. |
@@ -53,6 +54,35 @@ close gating and no status mirroring. Those are braynee's alone.
 
 No duplication or conflict was found. The one ordering dependency is the one
 above: bd's trailer is written before commitlint validates the message.
+
+## Hook audit
+
+Every Claude Code hook of braynee's that runs on beads, checked against what bd and
+`bd prime` already do.
+
+| Hook | Decision | Reason |
+|---|---|---|
+| `check-beads-init.js` | keep | bd has no automatic init. Uses `--skip-agents`, so bd writes no `AGENTS.md` or editor setup into the repo. |
+| `beads-server-heal.js` | keep | bd does not recover a shared Dolt server whose port is wedged or held by another process. |
+| `beads-dr-sync.js` | keep | `bd backup sync` runs only by hand. |
+| `beads-version-check.js` | keep | bd records a version change but tells the agent only when asked (`bd upgrade status`); the hook also refreshes the git hooks. |
+| `beads-commit-actor.js` | keep | Supplies the `BD_ACTOR` that bd's own trailer needs. |
+| `beads-work-surface.js` | keep | `bd prime` lists commands, not the ready or claimed issues. |
+| `beads-gate-check.js` | keep | bd closes a met gate only when `bd gate check` runs. |
+| `beads-actor-sign.js` | keep | Without `--actor`, bd records the agent's changes under the person's git name. |
+| `beads-claim-gate.js` | keep | `bd update --claim` does not check for a plan, metadata values or an open human gate. |
+| `beads-claim-sync.js` | keep | A bd claim is atomic inside one database; this one publishes it to the others. |
+| `beads-close-gate.js` | keep | bd closes an issue without evidence. |
+| `beads-claim-to-branch.js` | keep | bd creates no branch. Off unless the repo turns it on. |
+| `beads-status-sync.js` | keep | Writes the session note and `active-issue.json`, which bd does not know about. |
+| `beads-pr-external-ref.js` | keep | bd does not see `gh pr create`. |
+| `beads-dashboard-refresh.js` | keep | bd has no HTML view. |
+| `commit-cadence-nudge.js` | keep | bd does not watch commits. |
+| `beads-nudge.js` | keep | `bd prime` speaks at session start only. |
+| `beads-stop-check.js` | keep | `bd prime` lists the closing steps at session start only. |
+| `beads-todo-reminder.js` | remove (cp-5q6n) | Mirrors issues into the todo list; `bd prime` says not to track tasks there. |
+| `task-created-check.js` | remove (cp-5q6n) | Half of the same mirror. |
+| `task-completed-check.js` | remove (cp-5q6n) | Half of the same mirror. |
 
 ## Is reading `issues.jsonl` still worth it?
 

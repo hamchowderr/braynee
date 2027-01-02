@@ -318,8 +318,8 @@ if (steps['flow:rest']) {
     const title = `${ms}: ${slug}`;
     const found = existing.find((e) => e.title === title);
     if (found) { epics.set(ms, found.id); continue; }
-    const meta = '--metadata "{\\"execution_agent_type\\":\\"general-purpose\\",\\"execution_suggested_model\\":\\"opus\\",\\"execution_reasoning_effort\\":\\"high\\",\\"execution_mode\\":\\"review\\"}"';
-    const out = execSync(`bd create ${JSON.stringify(title)} -t epic -d ${JSON.stringify(`The "${ms}" milestone of the PRD ${slug}.`)} --acceptance ${JSON.stringify('Every issue under this epic is closed with evidence.')} -l ${JSON.stringify(`flow-prd:${slug}`)} --parent ${steps['flow:rest']} --no-inherit-labels ${meta} --json`, { cwd: repoDir, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const meta = '--metadata "{\\"execution_agent_type\\":\\"worker\\",\\"execution_suggested_model\\":\\"opus\\",\\"execution_reasoning_effort\\":\\"high\\",\\"execution_mode\\":\\"local\\"}"';
+    const out = execSync(`bd create ${JSON.stringify(title)} -t epic -d ${JSON.stringify(`The "${ms}" milestone of the PRD ${slug}.`)} --acceptance ${JSON.stringify('Every issue under this epic is closed with evidence.')} -l ${JSON.stringify(`flow-prd:${slug}`)} -l needs-review --parent ${steps['flow:rest']} --no-inherit-labels ${meta} --json`, { cwd: repoDir, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     const made = JSON.parse(out);
     epics.set(ms, (Array.isArray(made) ? made[0] : made).id);
     console.log(`✓ epic ${title}`);

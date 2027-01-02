@@ -22,8 +22,8 @@ required    = true
 [[steps]]
 id     = "setup"
 title  = "Set up the project: {{prd}}"
-labels = ["flow:setup", "flow-prd:{{prd}}"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "sonnet", execution_reasoning_effort = "medium", execution_mode = "review" }
+labels = ["flow:setup", "flow-prd:{{prd}}", "needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "sonnet", execution_reasoning_effort = "medium", execution_mode = "local" }
 description = """
 Work in the project's own folder, never the vault. Look before creating: reuse
 what exists.
@@ -54,8 +54,8 @@ what exists.
 id     = "issues"
 title  = "Turn the PRD into issues: {{prd}}"
 needs  = ["setup"]
-labels = ["flow:issues", "flow-prd:{{prd}}"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+labels = ["flow:issues", "flow-prd:{{prd}}", "needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "local" }
 description = """
 Run `prd-seed.mjs "{{prd}}"`, then the `braynee:beads-enricher` agent for the
 label `prd:{{prd}}`. prd-seed refuses a PRD the owner has not approved; if it
@@ -87,8 +87,8 @@ Design and set link_research.
 id     = "check"
 title  = "Check nothing was missed: {{prd}}"
 needs  = ["issues"]
-labels = ["flow:check", "flow-prd:{{prd}}"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+labels = ["flow:check", "flow-prd:{{prd}}", "needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "local" }
 description = """
 Run `prd-coverage.mjs "{{prd}}"`, then have an agent that did not write the
 issues read the PRD against them. Anything new is a PRD change: update the PRD
@@ -112,8 +112,8 @@ id     = "first"
 type   = "epic"
 title  = "Build the first feature: {{prd}}"
 needs  = ["check"]
-labels = ["flow:first", "flow-prd:{{prd}}"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+labels = ["flow:first", "flow-prd:{{prd}}", "needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "local" }
 description = """
 Build only the issues under this epic, with tests.
 
@@ -168,8 +168,8 @@ production.
 id     = "icp"
 title  = "Try it as the customer: {{prd}}"
 needs  = ["first"]
-labels = ["flow:icp", "flow-prd:{{prd}}"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+labels = ["flow:icp", "flow-prd:{{prd}}", "needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "local" }
 description = """
 One fresh agent per customer under the PRD's \"ICP Test\". Give it that
 customer's block and the preview link only: no PRD, no code, no issue list. It
@@ -200,8 +200,8 @@ id     = "rest"
 type   = "epic"
 title  = "Build the rest: {{prd}}"
 needs  = ["icp"]
-labels = ["flow:rest", "flow-prd:{{prd}}"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+labels = ["flow:rest", "flow-prd:{{prd}}", "needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "local" }
 description = """
 Each later milestone is under this step: an epic when it holds several issues, a
 plain issue when it is one. Work through them in build order, one story per PR.
@@ -229,8 +229,8 @@ leaves no issues behind: `bd mol wisp icp-test --var prd={{prd}} --var preview=<
 id     = "safe"
 title  = "Check it is safe to launch: {{prd}}"
 needs  = ["rest"]
-labels = ["flow:safe", "flow-prd:{{prd}}"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+labels = ["flow:safe", "flow-prd:{{prd}}", "needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "local" }
 description = """
 An agent that did not build it checks the preview and the code:
 
@@ -254,8 +254,8 @@ live. The owner puts it live, never an agent.
 id     = "live"
 title  = "Check the live site: {{prd}}"
 needs  = ["safe"]
-labels = ["flow:live", "flow-prd:{{prd}}"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+labels = ["flow:live", "flow-prd:{{prd}}", "needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "local" }
 description = """
 The owner has put it live. Open the live address, not the preview, and finish
 each customer's job from the PRD's ICP Test on their device size. Use made-up data
@@ -277,8 +277,8 @@ If the main job fails, tell the owner at once with the way back to the last vers
 id     = "close"
 title  = "Close out: {{prd}}"
 needs  = ["live"]
-labels = ["flow:close", "flow-prd:{{prd}}"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "sonnet", execution_reasoning_effort = "medium", execution_mode = "review" }
+labels = ["flow:close", "flow-prd:{{prd}}", "needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "sonnet", execution_reasoning_effort = "medium", execution_mode = "local" }
 description = """
 - README for the people who use it, CLAUDE.md for agents, the vault note for the
   owner: all match what is live.

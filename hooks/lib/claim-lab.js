@@ -9,7 +9,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync, execSync } = require('child_process');
 
-const META = JSON.stringify({ execution_agent_type: 'claude', execution_suggested_model: 'opus', execution_reasoning_effort: 'low', execution_mode: 'autonomous' });
+const META = JSON.stringify({ execution_agent_type: 'worker', execution_suggested_model: 'opus', execution_reasoning_effort: 'low', execution_mode: 'local' });
 
 function haveBd() {
   try { execSync('bd version', { stdio: 'ignore', timeout: 10000, windowsHide: true }); return true; } catch { return false; }

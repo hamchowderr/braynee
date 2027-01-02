@@ -50,7 +50,8 @@ default     = "none"
 [[steps]]
 id       = "read"
 title    = "Read everything {{client}} sent"
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+labels = ["needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "local" }
 description = """
 Material: {{reference}}. Client request: {{request}}.
 
@@ -76,7 +77,8 @@ Write in the client's note, under ## What They Asked For:
 id       = "discovery"
 title    = "Write up the discovery call with {{client}}"
 needs    = ["read"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+labels = ["needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "local" }
 description = """
 The owner has held the call. Read the full transcript, or the owner's notes if there
 is no recording. Never fill a gap with a guess.
@@ -102,7 +104,8 @@ they will judge that it works, and what is not included.
 id       = "accounts"
 title    = "Get the accounts for {{deliverable}} ready"
 needs    = ["discovery"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "sonnet", execution_reasoning_effort = "medium", execution_mode = "review" }
+labels = ["needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "sonnet", execution_reasoning_effort = "medium", execution_mode = "local" }
 description = """
 The client opens every account in their own name, pays for it, and invites the owner.
 Nothing is built in the owner's accounts to be moved later.
@@ -127,7 +130,8 @@ Nothing is built in the owner's accounts to be moved later.
 id       = "scope"
 title    = "Draft the scope for {{client}}: {{deliverable}}"
 needs    = ["discovery"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+labels = ["needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "local" }
 description = """
 Write in the client's note, under ## Scope: the deliverable in one sentence, what
 "done" means as a list, and what is not included. Check it against everything they
@@ -150,7 +154,8 @@ id       = "build"
 type     = "epic"
 title    = "Build {{deliverable}} for {{client}}"
 needs    = ["scope", "accounts"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+labels = ["needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "local" }
 description = """
 The client agreed to the scope in writing. Build that and nothing else, in the
 client's accounts.
@@ -181,7 +186,8 @@ client's accounts.
 id       = "qa"
 title    = "Check {{deliverable}} against what {{client}} asked for"
 needs    = ["build"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+labels = ["needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "local" }
 description = """
 An agent that did not build it does this, before the client sees anything.
 
@@ -206,7 +212,8 @@ An agent that did not build it does this, before the client sees anything.
 id       = "review"
 title    = "Work through {{client}}'s feedback"
 needs    = ["qa"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+labels = ["needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "local" }
 description = """
 The client has tried it and sent feedback. Read all of it, attachments included.
 
@@ -232,7 +239,8 @@ The client has tried it and sent feedback. Read all of it, attachments included.
 id       = "live"
 title    = "Check {{deliverable}} live for {{client}}"
 needs    = ["review"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+labels = ["needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "local" }
 description = """
 The client signed off in writing and the owner has put it live. Open the live version,
 not the preview, and do the main job from start to finish. Use made-up data and never a
@@ -256,7 +264,8 @@ If the main job fails, tell the owner at once with the way back to the last vers
 id       = "handover"
 title    = "Hand {{deliverable}} over to {{client}}"
 needs    = ["live"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "sonnet", execution_reasoning_effort = "high", execution_mode = "review" }
+labels = ["needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "sonnet", execution_reasoning_effort = "high", execution_mode = "local" }
 description = """
 1. A guide for the people who will use it, on the real live version: a short video or
    pages with pictures, in plain words. How to use it, how to change content, who to
