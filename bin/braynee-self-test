@@ -224,7 +224,7 @@ log('\n=== 4. Run each hook with mock stdin ===');
 // beads-aware hooks exercise their context-detection path.
 const smokeCwd = fs.mkdtempSync(path.join(os.tmpdir(), 'braynee-smoke-'));
 fs.mkdirSync(path.join(smokeCwd, '.beads'), { recursive: true });
-// cp-9qq: isolate the VAULT too. Many hooks (session-auto-track, vault-changelog,
+// cp-9qq: isolate the VAULT too. Many hooks (session-auto-track,
 // memory-index-sync, session-export-qmd, …) resolve getVaultRoot(); without an
 // override that is the REAL vault, so this mock run auto-created a
 // `1. Projects/Braynee Smoke <id>.md` stub in it on EVERY self-test run and never

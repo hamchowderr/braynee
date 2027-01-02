@@ -2,31 +2,25 @@
 'use strict';
 
 // vault-deletion-log.mjs
-// Git hook helper: run from the VAULT repo's `pre-commit`. Records every
-// staged file deletion into today's vault changelog and shouts when a single
-// commit removes an unusual number of files.
+// Git hook helper: run from the VAULT repo's `pre-commit`. Warns on stderr when
+// a commit deletes notes that other notes still link to, or removes an unusual
+// number of files at once. Writes nothing to the vault: git history already
+// records every deletion.
 //
-// Why this exists (bd cp-ejkq): hooks/vault-changelog.js gates on
-// `tool_name === 'Write' | 'Edit'`, so deletions are structurally invisible to
-// it. Worse, a PostToolUse hook can never see the full picture — a note
-// trashed by hand in Obsidian, by `rm`, or by the `obsidian` CLI never touches
-// Claude Code at all. The one chokepoint EVERY deletion passes through,
-// whatever removed it, is the vault's git commit. So we log there.
+// Why this exists (bd cp-ejkq): on 2026-07-23 commit 9ce78b74 deleted three
+// curated reference notes and nobody noticed for two days. A PostToolUse hook
+// can't catch that, because a note trashed by hand in Obsidian or by `rm` never
+// touches Claude Code. Commits made by obsidian-git skip git hooks; those are
+// covered by scripts/vault-orphan-check.mjs at SessionStart.
 //
-// This closes a real incident: 2026-07-23 commit 9ce78b74 deleted three
-// curated Mastra reference notes (Deployment / Channels / Agent Skills) and
-// obsidian-git auto-committed AND auto-pushed it within 10 minutes. Nothing
-// logged it; inbound wikilinks dangled for two days.
-//
-// Non-blocking by contract: ALWAYS exits 0. A backup loop that runs unattended
-// every 10 minutes must never be jammed by its own audit logging.
+// Non-blocking by contract: ALWAYS exits 0.
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
 // Repo internals and tool state — churn, not knowledge. Deleting these is
-// routine and logging them would bury the signal.
+// routine and warning on them would bury the signal.
 const SKIP_PATTERNS = [
   /^\.git\//,
   /^\.beads\//,
@@ -103,8 +97,8 @@ function findInboundLinks(deletedPaths) {
     // than reporting a reassuring zero.
     if (err && err.status !== 1) {
       process.stderr.write(
-        `\n  braynee: inbound-link check FAILED to run — deletions are logged but\n` +
-          `  orphaned-reference detection was skipped. ${String(err.stderr || err.message).trim()}\n\n`
+        `\n  braynee: inbound-link check FAILED to run — orphaned-reference\n` +
+          `  detection was skipped. ${String(err.stderr || err.message).trim()}\n\n`
       );
     }
     return result;
@@ -163,35 +157,6 @@ function main() {
   }
   if (deletions.length === 0) return;
 
-  const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
-    encoding: 'utf8',
-  }).trim();
-
-  const now = new Date();
-  const pad = (n) => String(n).padStart(2, '0');
-  const dateStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  const timeStr = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
-
-  const changelogDir = path.join(repoRoot, '2. Areas', 'Changelog');
-  const changelogPath = path.join(changelogDir, `${dateStr}.md`);
-
-  fs.mkdirSync(changelogDir, { recursive: true });
-  if (!fs.existsSync(changelogPath)) {
-    // Same header vault-changelog.js writes — either may create the day's file.
-    fs.writeFileSync(
-      changelogPath,
-      `---\ntype: changelog\ndate: ${dateStr}\n---\n\n` +
-        `# Changelog ${dateStr}\n\n` +
-        `Auto-logged file edits from Claude Code sessions. One line per Write/Edit.\n\n`,
-      'utf8'
-    );
-  }
-
-  let out = '';
-  for (const p of deletions) {
-    out += `- ${timeStr} · delete · \`${p}\`\n`;
-  }
-
   // Orphaned-reference check runs on every deletion, independent of count —
   // one depended-on note dying matters more than ten throwaways dying.
   const inbound = findInboundLinks(deletions.filter((p) => /\.md$/i.test(p)));
@@ -199,14 +164,6 @@ function main() {
   for (const p of deletions) {
     const links = inbound.get(p);
     if (links && links.size > 0) orphaned.push({ path: p, links: [...links] });
-  }
-
-  for (const { path: p, links } of orphaned) {
-    out +=
-      `\n> [!warning] Deleted note still has ${links.length} inbound link${links.length === 1 ? '' : 's'} — \`${path.basename(p)}\`\n` +
-      `> Those links now dangle. Restore the note, or update them:\n`;
-    for (const l of links) out += `> - \`${l}\`\n`;
-    out += '\n';
   }
 
   if (orphaned.length > 0) {
@@ -226,25 +183,18 @@ function main() {
     // The commit hasn't happened yet, so its SHA doesn't exist. Give a recovery
     // recipe that still works weeks later: find the commit that deleted the
     // path, then check the file out of that commit's PARENT.
-    out +=
-      `\n> [!warning] Bulk deletion — ${deletions.length} vault files removed in one commit (${dateStr} ${timeStr})\n` +
-      `> Verify this was intentional. Recover any path with:\n` +
-      '> `git checkout "$(git log -1 --format=%H --diff-filter=D -- "<path>")^" -- "<path>"`\n';
-    for (const p of deletions) out += `> - \`${p}\`\n`;
-    out += '\n';
-
     process.stderr.write(
-      `\n  braynee: ${deletions.length} vault files staged for DELETION in this commit.\n` +
-        `  Logged to 2. Areas/Changelog/${dateStr}.md — verify it was intentional.\n\n`
+      `\n  braynee: ${deletions.length} vault files staged for DELETION in this commit:\n` +
+        deletions.map((p) => `    - ${p}`).join('\n') +
+        '\n  Verify this was intentional. Recover any path with:\n' +
+        '    git checkout "$(git log -1 --format=%H --diff-filter=D -- "<path>")^" -- "<path>"\n\n'
     );
   }
-
-  fs.appendFileSync(changelogPath, out, 'utf8');
 }
 
 try {
   main();
 } catch {
-  // Audit logging must never cost the user a commit.
+  // This warning must never cost the user a commit.
 }
 process.exit(0);
