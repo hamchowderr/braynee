@@ -15,17 +15,11 @@ const os = require('os');
 const path = require('path');
 const { execSync, spawnSync } = require('child_process');
 const log = require('./hook-logger.js');
+const { isOnPath } = require('./on-path.js');
 const { findBeadsRoot } = require('./is-code-context.js');
 const { backupDestination, claimBackupDir, hashOf, rememberRepo, repoEntry, reposDir, uniqueName } = require('./code-repos.js');
 
-function isBdOnPath() {
-  try {
-    execSync('bd --version', { encoding: 'utf8', timeout: 5000, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
-    return true;
-  } catch {
-    return false;
-  }
-}
+const isBdOnPath = () => isOnPath('bd');
 
 function tryBdInit(cwd, prefix) {
   // --shared-server + --external is the canonical pair: the shared Dolt
