@@ -74,7 +74,11 @@ function emit() {
         }
       }
       out.push('');
-      out.push(`Session file: 2. Areas/Sessions/${snapshot.sessionNoteFilename}`);
+      // Taken from the resolved path, which includes the project folder. A note
+      // outside 2. Areas/Sessions prints its full path.
+      const full = snapshot.sessionNotePath.replace(/\\/g, '/');
+      const at = full.lastIndexOf('/2. Areas/Sessions/');
+      out.push(`Session file: ${at === -1 ? full : full.slice(at + 1)}`);
       out.push('── END SESSION NOTE ──');
     } catch (e) {
       // Silently skipping means the post-compact context is missing exactly

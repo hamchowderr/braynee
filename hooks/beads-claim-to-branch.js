@@ -1,13 +1,13 @@
 // beads-claim-to-branch.js
-// Hook: PostToolUse (Bash, if Bash(bd update * --claim) || Bash(bd claim *)) —
-// auto-creates a feature/<id>-<slug> or fix/<id>-<slug> branch when an issue is
-// claimed, gated by a per-repo setting at .claude/braynee.local.md.
+// Hook: PostToolUse (Bash, self-gated to a successful `bd update <id> --claim`) —
+// auto-creates a <type>/<id>-<slug> branch when an issue is claimed, in the repo
+// the claim ran in, gated by a per-repo setting at .claude/braynee.local.md.
 //
 // Settings file (Markdown frontmatter parsed manually — keep it dumb on purpose):
 //   ---
 //   beads_claim_auto_branch: true   # default false
 //   ---
-// Branch prefix is derived from issue type (bug → fix/, otherwise feature/).
+// The prefix comes from the issue's type and labels (lib/branch-types.js).
 // Skips if not on main/master (assume the user is intentionally on a branch already).
 
 const { execSync } = require('child_process');
@@ -15,6 +15,9 @@ const fs = require('fs');
 const path = require('path');
 const bdJsonLib = require(path.join(__dirname, 'lib', 'bd-json.js'));
 const log = require(path.join(__dirname, 'lib', 'hook-logger.js'));
+const { bdCalls, statusChange } = require(path.join(__dirname, 'lib', 'bd-calls.js'));
+const { bdSucceeded } = require(path.join(__dirname, 'lib', 'bd-command-result.js'));
+const { branchTypeFor } = require(path.join(__dirname, 'lib', 'branch-types.js'));
 
 const HOOK = 'beads-claim-to-branch';
 const { overCap } = require(path.join(__dirname, 'lib', 'dolt-guard.js'));
@@ -48,12 +51,11 @@ process.stdin.on('data', c => { input += c; });
 process.stdin.on('end', () => {
   try {
     const data = JSON.parse(input || '{}');
-    const cmd = (data.tool_input?.command || '').trim();
-    const cwd = data.cwd || process.cwd();
-
-    const m = cmd.match(/^bd\s+(?:update\s+([\w.-]+).*--claim|claim\s+([\w.-]+))/);
-    if (!m) process.exit(0);
-    const issueId = m[1] || m[2];
+    const call = bdCalls(data.tool_input?.command, data.cwd || process.cwd(), data.tool_name)
+      .find((c) => c.args.includes('--claim') && statusChange(c.args));
+    if (!call || !bdSucceeded(data)) process.exit(0);
+    const { issueId } = statusChange(call.args);
+    const cwd = call.dir;
 
     const repoRoot = run('git rev-parse --show-toplevel', { cwd });
     if (!repoRoot) process.exit(0);
@@ -71,15 +73,15 @@ process.stdin.on('end', () => {
 
     // dolt-guard: skip the bd query during a dolt-server flood (fall back to defaults).
     const showJson = overCap() ? null : run(`bd show ${issueId} --json`, { cwd });
-    let title = issueId, type = 'feature';
+    let title = issueId, type = branchTypeFor(null);
     if (showJson) {
       try {
         // bd show --json is a one-element LIST, not an object: reading .title off
-        // the array always fell back to the bare id and the feature/ prefix.
+        // the array always fell back to the bare id and the default prefix.
         const shown = bdJsonLib.parse(showJson);
         const issue = (Array.isArray(shown) ? shown[0] : shown) || {};
         title = issue.title || issueId;
-        type = (issue.issue_type || issue.type || '').toLowerCase() === 'bug' ? 'fix' : 'feature';
+        type = branchTypeFor(issue);
       } catch { /* bd returned unparseable JSON — fall back to the id-only branch name */ }
     }
 

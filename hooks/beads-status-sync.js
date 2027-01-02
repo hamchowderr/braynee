@@ -104,31 +104,16 @@ function appendToSessionProgress(filepath, content, line) {
   fs.writeFileSync(filepath, updated.replace(/\r\n/g, '\n'), 'utf-8');
 }
 
-// The status change a command makes, or null. beads-actor-sign rewrites every
-// bd to `bd --actor claude …` before it runs, and this PostToolUse hook sees the
-// rewritten command, so match each bd invocation (also after `cd x;` or `&&`)
-// with its global flags removed rather than anchoring on `^bd update`.
-const { commandsIn, baseCmd } = require(path.join(__dirname, 'lib', 'shell-parse.js'));
-const GLOBAL_VALUE_FLAGS = new Set(['--actor', '-C', '--directory', '--db']);
-function parseStatusChange(cmd) {
-  for (const argv of commandsIn(cmd || '')) {
-    if (baseCmd(argv[0]).toLowerCase() !== 'bd') continue;
-    const rest = [];
-    for (let i = 1; i < argv.length; i++) {
-      if (GLOBAL_VALUE_FLAGS.has(argv[i])) { i++; continue; }
-      if (/^(--actor|-C|--directory|--db)=/.test(argv[i])) continue;
-      rest.push(argv[i]);
-    }
-    const line = ['bd', ...rest].join(' ');
-    const claim = line.match(/^bd\s+update\s+([\w.-]+).*--claim/);
-    if (claim) return { issueId: claim[1], newStatus: 'in_progress' };
-    const status = line.match(/^bd\s+update\s+([\w.-]+).*--status[\s=](in_progress|open|blocked|closed)/);
-    if (status) return { issueId: status[1], newStatus: status[2] };
-    const close = line.match(/^bd\s+close\s+([\w.-]+)/);
-    if (close) return { issueId: close[1], newStatus: 'closed' };
+// The status change a command makes, or null, and the directory it ran in.
+const { bdCalls, statusChange } = require(path.join(__dirname, 'lib', 'bd-calls.js'));
+function findStatusChange(cmd, cwd, toolName) {
+  for (const { args, dir } of bdCalls(cmd, cwd, toolName)) {
+    const change = statusChange(args);
+    if (change) return { change, dir };
   }
   return null;
 }
+const parseStatusChange = (cmd) => (findStatusChange(cmd) || {}).change || null;
 
 function getIssueDetails(issueId, cwd) {
   try {
@@ -158,11 +143,13 @@ process.stdin.on('end', () => {
     const cmd = (data.tool_input?.command || '').trim();
     const eventCwd = data.cwd || process.cwd();
 
-    // F-3.2a: this is a per-command PostToolUse sync (reacts to the bd command
-    // that just ran), so it correctly keys off the event cwd — but resolve the
+    const found = findStatusChange(cmd, eventCwd, data.tool_name);
+    if (!found) process.exit(0);
+
+    // F-3.2a: keyed off the directory the bd command ran in — but resolve the
     // .beads root by walking up, EXCLUDING the global ~/.beads from
     // `bd init --shared-server` (findBeadsRoot). Run bd at that root.
-    const beadsRoot = findBeadsRoot(eventCwd);
+    const beadsRoot = findBeadsRoot(found.dir);
     if (!beadsRoot) process.exit(0);
     const cwd = beadsRoot;
 
@@ -173,9 +160,7 @@ process.stdin.on('end', () => {
       process.exit(0);
     }
 
-    const change = parseStatusChange(cmd);
-    if (!change) process.exit(0);
-    const { issueId, newStatus } = change;
+    const { issueId, newStatus } = found.change;
 
     const folderName = path.basename(cwd);
     const projectName = findProjectName(folderName);
