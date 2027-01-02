@@ -1141,7 +1141,7 @@ log(`  ${results.health.ok} passed | ${results.health.fail} failed`);
 log('\n=== 13. No owner-specific data in shipped assets ===');
 results.ownerdata = { ok: 0, fail: 0, errors: [] };
 {
-  const OWNER_RE = /otaku|myrp|foreman|chowderr/i;
+  const OWNER_RE = /otaku|myrp|foreman|chowderr|mastra-base/i;
   const REPO_URL_RE = /github\.com\/hamchowderr\/braynee/i;
   const SKIP_FILES = new Set([
     'LICENSE', 'README.md',

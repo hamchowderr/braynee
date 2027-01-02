@@ -94,6 +94,33 @@ ok('allows a quoted pattern with pipes naming a blocked subcommand',
 ok('still catches a genuine pipeline into the CLI',
   blocks(`cat note.md | ${OBS} move path="a.md" to="b.md"`));
 
+// ── text that mentions Obsidian is not a call (cp-qby0) ─────────────────────
+// The bare-`obsidian` rule is win32-only, so these run the hook with
+// process.platform set to win32; otherwise they would pass anywhere else
+// without testing anything.
+{
+  const win = (command, tool) => spawnSync(process.execPath, ['-e',
+    `Object.defineProperty(process, 'platform', { value: 'win32' }); require(${JSON.stringify(HOOK)});`], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: tool || 'Bash', tool_input: { command }, cwd: process.cwd() }),
+    encoding: 'utf8',
+    windowsHide: true,
+    env: { ...process.env, BRAYNEE_ALLOW_OBSIDIAN_CLI: '' },
+  }).status;
+  ok('allows a heredoc table row naming Obsidian',
+    win("cat > x.md <<'E'\n| Obsidian | notes |\nE") === 0);
+  ok('allows a heredoc line that reads like a blocked command',
+    win("cat > x.md <<E\nrun this; obsidian move a b\nE") === 0);
+  ok('allows escaped quotes in a script naming Obsidian, beside a real CLI call',
+    win(`node -e "var s = \\"a | Obsidian Git | b\\"" && "${OBS}" help`) === 0);
+  ok('still blocks a bare obsidian call', win('obsidian help') === 2);
+  ok('still blocks a bare obsidian call piped after a heredoc opener',
+    win("cat <<'E' | obsidian help\n| Obsidian | notes |\nE") === 2);
+  ok('still blocks a bare obsidian call after escaped quotes',
+    win('echo "say \\"hi\\"" && obsidian help') === 2);
+  ok('PowerShell: a quoted path ending in a backslash does not hide the next command',
+    win(`cd "C:\\vault\\"; ${OBS} move path="a.md" to="b.md"`, 'PowerShell') === 2);
+}
+
 // ── invocation shapes that must still be caught ─────────────────────────────
 ok('catches bare `obsidian` (not just Obsidian.com)',
   blocks(`obsidian create path="a/b.md" content="$(cat note.md)"`));
