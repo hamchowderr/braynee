@@ -25,6 +25,7 @@
 
 'use strict';
 
+const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
@@ -61,9 +62,17 @@ function isProjectsDirConfigured(env = process.env) {
   );
 }
 
-/** Absolute path of a single project repo within the projects root. */
+/**
+ * Absolute path of a project's repo by folder name: in the projects root, or else
+ * wherever braynee has worked in a repo of that name. The projects-root path comes
+ * back when there is neither, so callers can name where they looked.
+ */
 function projectRepoPath(folder, env = process.env) {
-  return path.join(getProjectsDir(env), folder);
+  const inRoot = path.join(getProjectsDir(env), folder);
+  if (fs.existsSync(inRoot)) return inRoot;
+  // Required here because code-repos.js requires this file.
+  const { knownRepos } = require('../../hooks/lib/code-repos.js');
+  return knownRepos().find((p) => path.basename(p) === folder) || inRoot;
 }
 
 module.exports = {

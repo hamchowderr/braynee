@@ -42,7 +42,7 @@ close gating and no status mirroring. Those are braynee's alone.
 | Status mirror (session note, active-issue.json) | braynee `beads-status-sync.js` | Claude's todo list is never mirrored. |
 | PR ↔ issue link | braynee `beads-pr-external-ref.js` + `pr-standards.yml` in CI | |
 | `issues.jsonl` freshness | **bd** (`export.auto: true` + `pre-commit` export) | braynee's `check-beads-init.js` only makes sure `export.auto` is on. |
-| Backups | braynee `beads-dr-sync.js` / `scripts/beads-dr.mjs` | bd's backup is manual; braynee schedules it. |
+| Backups | braynee `beads-dr-sync.js` / `scripts/beads-dr.mjs` | bd's backup is manual; braynee schedules it for every repo it has worked in, listed in `~/.claude/braynee-repos/`, wherever they are kept. |
 | Merge-queue serialisation | **bd** `merge-slot` | Used by `agents/autopilot.md` around the rebase step. braynee filters the `gt:slot` bead out of its work surfaces. |
 
 ### Superseded by native bd behaviour
@@ -62,7 +62,7 @@ Every Claude Code hook of braynee's that runs on beads, checked against what bd 
 
 | Hook | Decision | Reason |
 |---|---|---|
-| `check-beads-init.js` | keep | bd has no automatic init. Uses `--skip-agents`, so bd writes no `AGENTS.md` or editor setup into the repo. |
+| `check-beads-init.js` | keep | bd has no automatic init. Runs when a session opens in a code repo and after the first edit or commit in one, so a repo worked on from a parent folder gets beads too. Notes-only repos, vaults and folders without git are left alone (`lib/code-repos.js`). `bd init` commits whatever is staged, so the hook waits until nothing is. Uses `--skip-agents`, so bd writes no `AGENTS.md` or editor setup into the repo. |
 | `beads-server-heal.js` | keep | bd does not recover a shared Dolt server whose port is wedged or held by another process. |
 | `beads-dr-sync.js` | keep | `bd backup sync` runs only by hand. |
 | `beads-version-check.js` | keep | bd records a version change but tells the agent only when asked (`bd upgrade status`); the hook also refreshes the git hooks. |

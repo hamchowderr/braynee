@@ -12,12 +12,9 @@ const fs = require('fs');
 const path = require('path');
 const bdJsonLib = require(path.join(__dirname, '..', 'hooks', 'lib', 'bd-json.js'));
 const os = require('os');
-const { getProjectsDir } = require('./lib/projects-root.js');
+const { beadsRepos } = require('../hooks/lib/code-repos.js');
 
 const HOME = os.homedir();
-// Projects root: BRAYNEE_PROJECTS_DIR > BEADS_CODE_DIR > ~/code (back-compat).
-// Never a hard ~/code assumption — see scripts/lib/projects-root.js.
-const CODE_DIR = getProjectsDir();
 const DEFAULT_OUTPUT = process.env.BEADS_OUTPUT || path.join(HOME, '.claude', 'beads-dashboard.html');
 const CACHE_PATH = path.join(HOME, '.claude', 'beads-dashboard-cache.json');
 const ACTIVE_ISSUE_FILE = path.join(HOME, '.claude', 'beads-active-issue.json');
@@ -53,20 +50,15 @@ for (let i = 0; i < args.length; i++) {
 }
 
 const cwd = process.cwd();
-const cwdName = cwd.startsWith(CODE_DIR) ? path.relative(CODE_DIR, cwd).split(path.sep)[0] : null;
-
 function findBeadsProjects() {
-  const projects = [];
-  try {
-    const entries = fs.readdirSync(CODE_DIR, { withFileTypes: true });
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      if (fs.existsSync(path.join(CODE_DIR, entry.name, '.beads'))) {
-        projects.push({ name: entry.name, path: path.join(CODE_DIR, entry.name) });
-      }
-    }
-  } catch {}
-  return projects.sort((a, b) => a.name.localeCompare(b.name));
+  // Two repos with the same folder name: the later ones also show their parent.
+  const names = new Set();
+  return beadsRepos().map((repo) => {
+    let name = path.basename(repo);
+    if (names.has(name)) name = `${path.basename(path.dirname(repo))}/${name}`;
+    names.add(name);
+    return { name, path: repo };
+  });
 }
 
 function getProjectIssues(projectPath) {
@@ -93,7 +85,8 @@ function saveCache(data) {
 
 const projects = findBeadsProjects();
 const cache = loadCache();
-const activeProject = cwdName || '';
+const here = projects.find((p) => cwd === p.path || cwd.startsWith(p.path + path.sep));
+const activeProject = here ? here.name : '';
 
 console.log(`Found ${projects.length} beads projects`);
 if (sessionsOnly) console.log(`Sessions-only mode: scanning ${recentProjectNames.size} active project(s): ${[...recentProjectNames].join(', ')}`);
@@ -484,7 +477,7 @@ const html = `<!DOCTYPE html>
 const DATA = ${JSON.stringify(displayData)};
 const RELOAD_SECS = ${RELOAD_SECS};
 const ACTIVE_ISSUE = ${JSON.stringify(activeIssue)};
-// Prefer ACTIVE_ISSUE.project to determine hero — falls back to cwdName-baked flag
+// Prefer ACTIVE_ISSUE.project to determine hero — falls back to the project of the folder this ran in
 const active = (ACTIVE_ISSUE && DATA.find(p => p.name === ACTIVE_ISSUE.project))
   || DATA.find(p => p.active)
   || null;
