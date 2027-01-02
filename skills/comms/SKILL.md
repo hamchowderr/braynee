@@ -27,6 +27,14 @@ Nothing about specific clients, channels, domains, or contact identifiers is har
 is discovered from the user's own vault at runtime. A Slack-only client works the same way as an
 email-only client; the skill just iterates whatever the client's `sources:` declares.
 
+## Email setup
+
+Only ProtonMail can be read; Gmail and Outlook are not supported. It is read through [`protonmail-cli`](https://www.npmjs.com/package/protonmail-cli),
+which needs Proton Mail Bridge running. Install it with `npm install -g protonmail-cli` and
+sign in once with `protonmail-cli config init`, or set `PROTONMAIL_CLI` to the path of a copy
+you already have. Without it, `sync` prints a warning, skips email and still
+syncs Slack: tell the user that email was skipped.
+
 ## Commands
 
 ```bash

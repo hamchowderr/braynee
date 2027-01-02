@@ -91,16 +91,17 @@ def check_tools() -> dict:
         "bd":       check_tool("bd"),     # Beads
         "gws":      check_tool("gws"),    # Google Workspace CLI
     }
-    # ProtonMail CLI — check common locations
+    # ProtonMail CLI — PATH first, then common locations
     pm_paths = [
         HOME / ".claude/scripts/protonmail-cli/dist/cli.js",
         HOME / "code/protonmail-cli/dist/cli.js",
         Path("/usr/local/bin/protonmail-cli"),
     ]
-    tools["protonmail_cli"] = any(p.exists() for p in pm_paths)
-    tools["protonmail_cli_path"] = next(
+    found = shutil.which("protonmail-cli") or next(
         (str(p) for p in pm_paths if p.exists()), None
     )
+    tools["protonmail_cli"] = found is not None
+    tools["protonmail_cli_path"] = found
     return tools
 
 
