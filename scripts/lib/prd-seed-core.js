@@ -129,7 +129,7 @@ function buildDodItems({ shipPipelinePath, exists } = {}) {
       description: `npm run test:e2e green against a running app, AIMock serving LLM calls (testing E2E). ${src}`,
       milestone: DOD_MILESTONE, after: [K(tier1)] },
     { priority: 'P1', title: ci,
-      description: `GitHub Actions runs Vitest + Supertest + Playwright with AIMock (block copied verbatim from mastra-base/.github/workflows/ci.yml, image takes -f <fixtures>); green on the PR (shipping phase 6). ${src}`,
+      description: `GitHub Actions runs Vitest + Supertest + Playwright with AIMock (reuse the block from the project's own ci.yml or template; the image takes -f <fixtures>); green on the PR (shipping phase 6). ${src}`,
       milestone: DOD_MILESTONE, after: [K(tier1)] },
     { priority: 'P1', title: preview,
       description: `Push the feature branch → Vercel preview deploy; capture the preview URL. Env vars set across prod/preview/dev via Infisical/Agent Vault (phase 5). DONE = CI green + preview live (shipping phase 7). Production promotion stays human-gated — NOT part of this. ${src}`,

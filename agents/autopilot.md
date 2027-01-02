@@ -271,8 +271,8 @@ If only one holds, stay build-only: do the local work, then mark the deploy step
   still refused, do not retry or work around it: the branch is pushed, so mark
   the issue `blocked --append-notes "PR not opened: gh pr create refused; run: gh pr create --fill --base main --head <branch>"`
   and report that exact command. The run is not DONE until a PR exists.
-- Ensure CI runs the tiers with **AIMock** (copy the block verbatim from
-  `mastra-base/.github/workflows/ci.yml`; the image takes `-f <fixtures-dir>`,
+- Ensure CI runs the tiers with **AIMock** (reuse the AIMock block from
+  the project's own `.github/workflows/ci.yml` or template; the image takes `-f <fixtures-dir>`,
   never `-c`).
 - DNS **only if a custom domain is in scope** — Cloudflare scoped
   *Edit-zone-DNS* token + `curl` the CF API. Otherwise use the `*.vercel.app` URL.
