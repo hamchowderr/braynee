@@ -109,20 +109,22 @@ Once sections + deps are set, stamp each enriched issue with the **execution-met
 contract** (see `beads-conventions` → "Execution metadata") so `braynee:autopilot` — or a
 Mastra worker loop — can dispatch it without re-reading the prose. Infer each key from the
 issue's role in the graph; set only what you can justify, and leave the rest unset.
-- `execution_agent_type` — the runner: code/build → `general-purpose`; research/spike →
-  `Explore`; audit/review → `braynee:beads-auditor`; vault work → the matching `braynee:*`.
+- `execution_agent_type` — `worker` for work that changes something; `explorer` for read-only
+  research, spikes and audits; `mixed` for both.
 - `execution_suggested_model` + `execution_reasoning_effort` — scale to risk: schema / auth
   / security / orchestration → `opus` + `high`; routine feature → `sonnet` + `medium`;
   mechanical chore → `haiku` + `low`.
-- `execution_mode` — `autonomous` for mechanical/low-risk, `review` for consequential
-  (schema, auth, deploy), `plan` when the approach is still open.
+- `execution_mode` — `local` by default; `delegated` when a subagent can do all of it
+  without this session's context; `staged` when a subagent prepares it and this session finishes.
+- Labels, for what a person has to do: `--add-label needs-review` for consequential work
+  (schema, auth, deploy), `--add-label needs-plan` when the approach is still open.
 - `execution_parallel_group` — issues in the same tier that are mutually independent share
   a key (e.g. `<milestone>-features`) so the loop can fan them out.
 ```bash
-bd update <id> --set-metadata execution_agent_type=general-purpose \
+bd update <id> --set-metadata execution_agent_type=worker \
                --set-metadata execution_suggested_model=sonnet \
                --set-metadata execution_reasoning_effort=medium \
-               --set-metadata execution_mode=autonomous \
+               --set-metadata execution_mode=local \
                --set-metadata execution_parallel_group=<milestone>-features
 bd export --all --include-memories -o .beads/issues.jsonl   # flush — same clobber rule
 ```

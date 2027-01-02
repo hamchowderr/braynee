@@ -21,7 +21,8 @@ required    = true
 [[steps]]
 id    = "try"
 title = "Try {{preview}} as each customer: {{prd}}"
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+labels = ["needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "local" }
 description = """
 One fresh agent per customer under the PRD's "ICP Test". Give it that customer's
 block and the link only. It uses a real browser at that customer's device size,
@@ -40,7 +41,8 @@ status checks included. Close each session when its test ends.
 id    = "keep"
 title = "Keep what matters: {{prd}}"
 needs = ["try"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+labels = ["needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "local" }
 description = """
 Check each problem in the app yourself. Fix what stops the job and test again.
 File the rest as real issues. Set link_icp on the epic, then `bd mol burn` this run.

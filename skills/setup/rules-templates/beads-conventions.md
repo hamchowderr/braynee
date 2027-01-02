@@ -66,6 +66,7 @@ names, private repos, or internal business context.
 
 ## Discipline
 - **Before coding** in a beads repo: `bd list --status in_progress` → else `bd ready` → claim atomically (`bd update <id> --claim`). Don't invent work.
+- **`bd dolt pull` right before every claim, `bd dolt push` right after.** A claim is atomic inside one database only, so another machine sees it after both. braynee's claim hooks do this in Claude Code; anywhere else, run them yourself.
 - **Research before you create.** Before filing a new issue — or building it — `bd search "<keywords>"` for existing or duplicate work (and, in a repo with PRs, `gh pr list --search "<keywords>"`). If it already exists, **link** (`--deps discovered-from:`/`related:`) or `bd supersede` instead of filing a duplicate; **abort** work that's already claimed or already has an open PR. (This is the beads "check before you build" discipline.)
 - **The create-time guard is on** (once per repo): `bd config set validation.on-create error` — `bd create` refuses an issue missing the sections its type needs (Acceptance Criteria for tasks, features and stories; also Steps to Reproduce for bugs; Success Criteria for epics), and chores go through. braynee sets it on `bd init` and `/braynee:health` repairs it when off. Create with the sections: `bd create "Title" --design "<how + trade-off>" --acceptance "<verifiable outcomes>"`.
 - **A claim needs a plan.** braynee's claim gate refuses `bd update <id> --claim` / `--status in_progress` while `bd lint <id>` reports missing sections, or while the acceptance is still the line `prd-seed` wrote. Fill them with `bd update <id> --design ... --acceptance ...` first. `bd mol pour` does not run the create-time guard, so poured steps meet this gate at claim time. bd drops a formula step's `acceptance`/`design` keys, so a formula passes only when each step's `description` carries the headings itself (`## Acceptance Criteria`, plus `## Design` where there is a real approach) — braynee's shipped formulas do.
@@ -84,21 +85,30 @@ session defaults**, so this is fully backward-compatible.
 
 | Key | Values | Meaning |
 |---|---|---|
-| `execution_agent_type` | an agent/subagent type name (`braynee:autopilot`, `general-purpose`, `Explore`, `braynee:beads-auditor`, …) | who should run it |
-| `execution_suggested_model` | `opus` \| `sonnet` \| `haiku` | model to launch the runner with |
-| `execution_reasoning_effort` | `low` \| `medium` \| `high` | reasoning effort for the runner |
-| `execution_mode` | `autonomous` \| `review` \| `plan` | latitude — run it / run-then-review / plan-only |
+| `execution_agent_type` | `explorer` \| `worker` \| `mixed` | read-only research, work that changes something, or both |
+| `execution_suggested_model` | a model name | the capability tier to launch with; another provider uses its model of the same tier |
+| `execution_reasoning_effort` | `low` \| `medium` \| `high` \| `xhigh` | reasoning effort for the runner |
+| `execution_mode` | `local` \| `delegated` \| `staged` | this session, a subagent, or a subagent first and then this session |
 | `execution_parallel_group` | free-form key (e.g. `phase2-features`) | issues sharing a key may run **concurrently** |
+
+These are the values the beads docs list (core-concepts/metadata), so any agent tool can
+read them. Each tool picks its own agent at launch: in Claude Code `explorer` is the
+`Explore` agent and `worker` is `general-purpose`. braynee's claim gate refuses other
+values; its own earlier ones (`general-purpose`, `review`, …) pass with the command that
+replaces them.
+
+What a person has to do is a label, because the docs have no value for it:
+`needs-review` (do the work, a person closes it) and `needs-plan` (write the plan, then wait).
 
 **Write** — one key at a time (idempotent per key), or as a JSON blob at create:
 ```bash
-bd update <id> --set-metadata execution_agent_type=general-purpose \
+bd update <id> --set-metadata execution_agent_type=worker \
                --set-metadata execution_suggested_model=sonnet \
                --set-metadata execution_reasoning_effort=medium \
-               --set-metadata execution_mode=autonomous \
+               --set-metadata execution_mode=local \
                --set-metadata execution_parallel_group=phase2-features
 
-bd create "…" --design "…" --acceptance "…" --metadata '{"execution_agent_type":"Explore","execution_suggested_model":"haiku"}'
+bd create "…" --design "…" --acceptance "…" --metadata '{"execution_agent_type":"explorer","execution_suggested_model":"haiku"}'
 ```
 
 **Read** — before dispatch:
@@ -112,23 +122,18 @@ effort after launch. `description` is the work scope; `notes` is rationale/fallb
 keys you can justify — leave the rest unset rather than guess — and never clobber human-set
 metadata on a re-run.
 
-## Agent commits — sign the work
+## Agent commits
 
-When an **agent** prepares a commit, leave a lightweight execution trail so `bd doctor` /
-audit can attribute it — *on top of* normal attribution, not instead of it:
-```text
-Agent-Signature: {runtime}-{model}-{reasoning} on behalf of {git user.name}
-```
-Keep the `(<issue-id>)` in the subject (so `bd doctor` links the commit to its issue) and any
-`Co-Authored-By:` trailer. Use **reliable runtime/session** metadata only — fall back to
-`unknown-model` / `unknown-reasoning` rather than guess; never infer the model or reasoning
-effort from prompt text, default settings, a cached model list, or memory.
+bd signs them. Its `prepare-commit-msg` git hook (`bd hooks install`) adds
+`Executed-By: <actor>` when `BD_ACTOR` is set, and braynee sets it in Claude's shell. Never
+write that trailer by hand. Keep the `(<issue-id>)` in the subject, so `bd doctor` links the
+commit to its issue, and any `Co-Authored-By:` trailer:
 
 ```text
 Fix token refresh race (cp-abc)
 
-Agent-Signature: claude-code-opus-4.8-high on behalf of <git user.name>
-Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
+Executed-By: claude
+Co-Authored-By: Claude <noreply@anthropic.com>
 ```
 
 ## Backups — configuring is not protecting

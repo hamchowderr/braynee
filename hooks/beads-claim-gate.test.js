@@ -158,11 +158,11 @@ test('description-only sections are explained as headings', () => {
 });
 
 // ── cp-hffh: execution metadata ─────────────────────────────────────────────
-const { metadataFindings, createMissingMetadata, REQUIRED_METADATA } = require('./beads-claim-gate.js');
-const FULL = { execution_agent_type: 'general-purpose', execution_suggested_model: 'sonnet', execution_reasoning_effort: 'medium', execution_mode: 'review' };
+const { metadataFindings, oldMetadataNote, createMissingMetadata, REQUIRED_METADATA } = require('./beads-claim-gate.js');
+const FULL = { execution_agent_type: 'worker', execution_suggested_model: 'sonnet', execution_reasoning_effort: 'medium', execution_mode: 'local' };
 
 test('an issue missing metadata keys is blocked, naming each key', () => {
-  const f = metadataFindings([{ id: 'cp-1', issue_type: 'chore', metadata: { execution_agent_type: 'Explore' } }]);
+  const f = metadataFindings([{ id: 'cp-1', issue_type: 'chore', metadata: { execution_agent_type: 'explorer' } }]);
   assert.strictEqual(f.length, 1);
   assert.deepStrictEqual(f[0].missing, ['metadata execution_suggested_model', 'metadata execution_reasoning_effort', 'metadata execution_mode']);
 });
@@ -177,13 +177,13 @@ test('an issue with no metadata at all lists all four keys', () => {
 });
 
 test('keys the claiming command sets with --set-metadata count', () => {
-  const cmd = 'bd update cp-1 --claim --set-metadata execution_agent_type=Explore --set-metadata execution_suggested_model=haiku --set-metadata=execution_reasoning_effort=low --set-metadata execution_mode=plan';
+  const cmd = 'bd update cp-1 --claim --set-metadata execution_agent_type=explorer --set-metadata execution_suggested_model=haiku --set-metadata=execution_reasoning_effort=low --set-metadata execution_mode=local';
   const c = parseClaims(cmd, CWD);
   assert.deepStrictEqual(metadataFindings([{ id: 'cp-1', metadata: {} }], c[0].supplies), []);
 });
 
 test('keys in a --metadata JSON on the claim count; a partial set still blocks the rest', () => {
-  const c = parseClaims('bd update cp-1 --claim --metadata \'{"execution_agent_type":"Explore","execution_mode":"plan"}\'', CWD);
+  const c = parseClaims('bd update cp-1 --claim --metadata \'{"execution_agent_type":"explorer","execution_mode":"local"}\'', CWD);
   const f = metadataFindings([{ id: 'cp-1', metadata: {} }], c[0].supplies);
   assert.deepStrictEqual(f[0].missing, ['metadata execution_suggested_model', 'metadata execution_reasoning_effort']);
 });
@@ -202,6 +202,34 @@ test('bd create without metadata is reported; with all four it is not', () => {
   assert.deepStrictEqual(createMissingMetadata(`bd create "X" --type chore --metadata '${full}'`), []);
   assert.deepStrictEqual(createMissingMetadata('bd show cp-1'), []);
   assert.deepStrictEqual(createMissingMetadata('echo bd create x'), []);
+});
+
+// ── cp-m9x5: only the values the beads docs list ────────────────────────────
+test('a value the docs do not list is refused, with the list in the message', () => {
+  const f = metadataFindings([{ id: 'cp-1', metadata: { ...FULL, execution_mode: 'fast', execution_reasoning_effort: 'max' } }]);
+  assert.deepStrictEqual(f[0].missing, ['metadata execution_reasoning_effort (not "max")', 'metadata execution_mode (not "fast")']);
+  const msg = blockMessage(f);
+  assert.ok(msg.includes('--set-metadata execution_mode=<value>'), msg);
+  assert.ok(msg.includes('mode: local|delegated|staged'), msg);
+});
+
+test('a value the claiming command sets is checked too, and can repair a bad one', () => {
+  const bad = parseClaims('bd update cp-1 --claim --set-metadata execution_mode=fast', CWD)[0].supplies;
+  assert.strictEqual(metadataFindings([{ id: 'cp-1', metadata: FULL }], bad).length, 1);
+  const good = parseClaims('bd update cp-1 --claim --set-metadata execution_mode=staged', CWD)[0].supplies;
+  assert.deepStrictEqual(metadataFindings([{ id: 'cp-1', metadata: { ...FULL, execution_mode: 'fast' } }], good), []);
+});
+
+test('an old braynee value passes, with the command that replaces it', () => {
+  const old = [{ id: 'cp-1', metadata: { ...FULL, execution_agent_type: 'general-purpose', execution_mode: 'review' } }];
+  assert.deepStrictEqual(metadataFindings(old), []);
+  assert.ok(oldMetadataNote(old).includes('bd update cp-1 --set-metadata execution_agent_type=worker --set-metadata execution_mode=local --add-label needs-review'));
+  assert.strictEqual(oldMetadataNote([{ id: 'cp-1', metadata: FULL }]), '');
+});
+
+test('bd create with an old value is reported', () => {
+  const md = JSON.stringify({ ...FULL, execution_mode: 'autonomous' });
+  assert.deepStrictEqual(createMissingMetadata(`bd create "X" --metadata '${md}'`), ['execution_mode (not "autonomous")']);
 });
 
 // ── runner ───────────────────────────────────────────────────────────────────

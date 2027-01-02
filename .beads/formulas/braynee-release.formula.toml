@@ -18,7 +18,8 @@ pattern     = "^\\d+\\.\\d+\\.\\d+$"
 [[steps]]
 id    = "contents"
 title = "Check what goes into braynee {{version}}"
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+labels = ["needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "local" }
 description = """
 Work in a clean clone or worktree, so open work in the main folder stays out.
 List the commits since the last `braynee--v*` tag and what each one changes for
@@ -36,7 +37,8 @@ version, a fix is a patch.
 id    = "test"
 title = "Test braynee {{version}} on this computer"
 needs = ["contents"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "review" }
+labels = ["needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "high", execution_mode = "local" }
 description = """
 Run `node bin/braynee-self-test`. For each changed hook, also run it in a real
 session: `node scripts/hook-sandbox.mjs` prints the command. For each changed
@@ -52,7 +54,8 @@ recipe, pour it in a throwaway repo and run `bd lint`.
 id    = "push"
 title = "Set version {{version}} and push to main"
 needs = ["test"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "sonnet", execution_reasoning_effort = "medium", execution_mode = "review" }
+labels = ["needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "sonnet", execution_reasoning_effort = "medium", execution_mode = "local" }
 description = """
 Set {{version}} in `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`
 and `.codex-plugin/plugin.json`. Commit as `chore(release): {{version}}` and push
@@ -67,7 +70,8 @@ to main. Then run `bd gate discover` so the next step's gate finds the test run.
 id    = "publish"
 title = "Publish braynee {{version}}"
 needs = ["push"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "opus", execution_reasoning_effort = "medium", execution_mode = "review" }
+labels = ["needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "opus", execution_reasoning_effort = "medium", execution_mode = "local" }
 description = """
 Opens when GitHub's tests pass on Linux, Windows and Mac. A job cancelled for
 lack of a free runner has not passed: `gh run rerun <run> --failed` runs it
@@ -89,7 +93,8 @@ timeout  = "2h"
 id    = "update"
 title = "Update this computer to braynee {{version}}"
 needs = ["publish"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "sonnet", execution_reasoning_effort = "medium", execution_mode = "review" }
+labels = ["needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "sonnet", execution_reasoning_effort = "medium", execution_mode = "local" }
 description = """
 Run `claude plugin marketplace update braynee`, then
 `claude plugin update braynee@braynee`. Compare every tracked file with the
@@ -106,7 +111,8 @@ with `skills/setup/scripts/provision-formulas.py`.
 id    = "tell"
 title = "Tell the owner braynee {{version}} is out"
 needs = ["update"]
-metadata = { execution_agent_type = "general-purpose", execution_suggested_model = "sonnet", execution_reasoning_effort = "low", execution_mode = "review" }
+labels = ["needs-review"]
+metadata = { execution_agent_type = "worker", execution_suggested_model = "sonnet", execution_reasoning_effort = "low", execution_mode = "local" }
 description = """
 Say in plain words what changed, and ask for one restart of Claude Code. Close
 the issues this version finished, with the release link.
