@@ -40,12 +40,13 @@
 // (lib/claim-sync.js). The plan checks go first so a slow remote never costs them.
 //
 // Time: sessions working in one database wait in line for every bd call, so one
-// `bd list` answers every question but lint's, and the issues are read a second
-// time only after a pull.
+// `bd list` answers every question but lint's, the two run together, and the
+// issues are read a second time only after a pull.
 //
 // Fails OPEN: if bd is missing, errors, times out, prints something that is not
-// JSON, or does not know the id, the claim goes through. This gate exists to stop
-// a plan-less claim, never to stand between the user and a broken bd.
+// JSON, or does not know the id, the claim goes through, with a note naming what
+// was not checked. This gate exists to stop a plan-less claim, never to stand
+// between the user and a broken bd.
 //
 // Escape hatch: BRAYNEE_CLAIM_GATE=off.
 //
@@ -60,7 +61,6 @@ const log = require(path.join(__dirname, 'lib', 'hook-logger.js'));
 const payload = require(path.join(__dirname, 'lib', 'hook-payload.js'));
 const { splitSegments, tokenize, baseCmd, stripHeredocBodies } = require(path.join(__dirname, 'lib', 'shell-parse.js'));
 const { toNativePath } = require(path.join(__dirname, 'lib', 'git-command.js'));
-const { runBdSafe } = require(path.join(__dirname, 'lib', 'bd-safe.js'));
 const { makeBudget } = require(path.join(__dirname, 'lib', 'time-budget.js'));
 const { openHumanGatesFor, gatedStep } = require(path.join(__dirname, '..', 'scripts', 'lib', 'human-gates.js'));
 const claimSync = require(path.join(__dirname, 'lib', 'claim-sync.js'));
@@ -389,28 +389,36 @@ function releasedFirst(command, id) {
 // command cannot outlive the hook's hooks.json timeout (cp-szoa).
 const BUDGET_MS = 7_000;
 
-function bdJson(cmd, cwd, budget) {
-  const timeout = budget.allow(6_000);
-  if (timeout === null) return null;
-  const r = runBdSafe(cmd, { cwd, timeout, maxBuffer: claimSync.MAX_OUTPUT });
-  if (!r.ok) return null;
+async function bdJson(args, cwd, budget) {
+  const r = await claimSync.bdAsync(args, cwd, budget, 6_000);
+  if (r.code !== 0) return null;
   try { return bdJsonLib.parse(r.out || 'null'); } catch { return null; }
 }
 
 const q = (s) => JSON.stringify(String(s));
 
 function lintIds(ids, cwd, budget) {
-  return bdJson(`bd lint ${ids.join(' ')} --status all --json`, cwd, budget);
+  return bdJson(`lint ${ids.join(' ')} --status all --json`, cwd, budget);
 }
 
 // The claimed issues: from the full list when it came back, else from bd show.
+// Null when neither answered.
 function issuesFor(ids, all, cwd, budget) {
-  const found = Array.isArray(all) ? all.filter((i) => i && ids.includes(i.id)) : [];
+  if (!Array.isArray(all)) return claimSync.show(ids, cwd, budget);
+  const found = all.filter((i) => i && ids.includes(i.id));
   return found.length === ids.length ? found : (claimSync.show(ids, cwd, budget) || found);
 }
 
-function predictReadyId(readyArgs, cwd, budget) {
-  const list = bdJson(`bd ready ${readyArgs.map(q).join(' ')} --json --limit 1`.replace(/\s+/g, ' '), cwd, budget);
+// Pure: what a claim went through without, when bd did not answer.
+function uncheckedNote(ids, { issues, gates, plan }) {
+  const missed = [!plan && 'a plan', !issues && 'execution metadata or another session holding it',
+    !gates && "the owner's approval"].filter(Boolean);
+  return missed.length ? `braynee: bd did not answer in time, so ${ids.join(', ')} was not checked for ${missed.join(', ')}. ` +
+    `Before starting work, run \`bd lint ${ids.join(' ')} --status all\` and \`bd show ${ids.join(' ')}\`.` : '';
+}
+
+async function predictReadyId(readyArgs, cwd, budget) {
+  const list = await bdJson(`ready ${readyArgs.map(q).join(' ')} --json --limit 1`.replace(/\s+/g, ' '), cwd, budget);
   return Array.isArray(list) && list[0] && list[0].id ? list[0].id : null;
 }
 
@@ -440,27 +448,29 @@ async function main() {
       const cwd = c.dir || p.cwd;
       let ids = c.ids;
       if (c.kind === 'ready') {
-        const id = predictReadyId(c.readyArgs, cwd, budget);
+        const id = await predictReadyId(c.readyArgs, cwd, budget);
         if (!id) continue;                       // nothing ready, or bd failed: allow
         ids = [id];
       }
       if (!ids.every((id) => ID_RE.test(id))) continue;
-      if (!lists.has(cwd)) lists.set(cwd, bdJson('bd list --all --include-gates -n 0 --json', cwd, budget));
-      const all = lists.get(cwd);
+      if (!lists.has(cwd)) lists.set(cwd, bdJson('list --all --include-gates -n 0 --json', cwd, budget));
+      const [all, lint] = await Promise.all([lists.get(cwd), lintIds(ids, cwd, budget)]);
       if (Array.isArray(all)) {
         for (const id of ids) {
           for (const g of openHumanGatesFor(id, all)) waiting.push({ id, step: (gatedStep(g.id, all) || {}).title || g.id });
         }
       }
-      const issues = issuesFor(ids, all, cwd, total);
+      const read = issuesFor(ids, all, cwd, total);
+      const issues = read || [];
       targets.push({ ids, cwd, issues });
       findings.push(...seededStubFindings(issues, c.supplies || {}));
       findings.push(...metadataFindings(issues, c.supplies || {}));
       const note = oldMetadataNote(issues, c.supplies || {});
       if (note) notes.push(note);
-      const lint = lintIds(ids, cwd, budget);
       if (lint) findings.push(...blockingFindings(lint, c.supplies || {}));
-      // Either call failing (bd errored / timed out) simply contributes nothing: fail open.
+      // Fail open: a call that failed blocks nothing, and the note says what was missed.
+      const missed = uncheckedNote(ids, { issues: read, gates: Array.isArray(all), plan: lint });
+      if (missed) { log.warn(HOOK, `not fully checked: ${ids.join(', ')}`); notes.push(missed); }
     }
 
     if (waiting.length) {
